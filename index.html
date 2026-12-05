@@ -1,0 +1,2448 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <link rel="icon" href="data:,">
+  <title>Hong Kong — 3D Binary ASCII Music Video</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000000;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      touch-action: manipulation;
+    }
+
+    #viewport {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #000000;
+      transform-origin: center center;
+    }
+
+    #viewport.portrait-landscape {
+      top: 50%;
+      left: 50%;
+      width: 100vh;
+      height: 100vw;
+      transform: translate(-50%, -50%) rotate(90deg);
+      transform-origin: center center;
+    }
+
+    @media (orientation: portrait) {
+      #viewport {
+        top: 50%;
+        left: 50%;
+        width: 100vh;
+        height: 100vw;
+        transform: translate(-50%, -50%) rotate(90deg);
+        transform-origin: center center;
+      }
+    }
+
+    #viewport.landscape-normal {
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      transform: none;
+    }
+
+    #stage {
+      display: block;
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: #000000;
+    }
+
+    #start-screen {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000000;
+      cursor: pointer;
+    }
+
+    #start-prompt {
+      font-family: "Cascadia Mono", "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      font-size: 13px;
+      font-weight: 400;
+      letter-spacing: 0.14em;
+      color: rgba(255, 255, 255, 0.36);
+      text-align: center;
+      padding: 12px 20px;
+    }
+  </style>
+</head>
+<body>
+  <div id="viewport">
+    <canvas id="stage" aria-label="3D Binary ASCII Hong Kong Music Video"></canvas>
+    <div id="start-screen" role="button" tabindex="0" aria-label="Klik di mana saja untuk mulai">
+      <span id="start-prompt">Klik di mana saja untuk mulai</span>
+    </div>
+  </div>
+  <audio id="music" src="Hongkong.mp3" preload="auto" playsinline webkit-playsinline hidden></audio>
+
+  <script>
+    (() => {
+      "use strict";
+
+      // =========================================================================
+      // 1. KONFIGURASI AUDIO & LIRIK (MUDAH DISESUAIKAN)
+      // =========================================================================
+      const START_SEC = 154; // 02:34
+      const END_SEC   = 181; // 03:01
+      const LOOP_DUR  = END_SEC - START_SEC; // 27 detik
+
+      const LYRICS = [
+        { time: 0.0,  text: "I'm so used to weathering changes" },
+        { time: 7.0,  text: "So if you ever change your mind" },
+        { time: 10.0, text: "I'm waiting in Hong Kong" },
+        { time: 13.5, text: "That time, the monsoon blew so emptily" },
+        { time: 16.5, text: "As if everything would vanish without a trace" },
+        { time: 20.0, text: "You are like the monsoon, all plans to resist are futile" }
+      ];
+
+      const AUDIO_SOURCES = ["Hongkong.mp3", "hongkong.mp3"];
+
+      // =========================================================================
+      // 2. FONT GLYPH ATLAS PRE-RENDER (ZERO shadowBlur, ULTRA-FAST MOBILE GPU)
+      // =========================================================================
+      // Indeks 0 = kosong, 1..11 = karakter biner/ASCII, ombak air (~ -), marka jalan (= -), & tiang lampu (|)
+      const ATLAS_GLYPHS = [".", ",", ":", ";", "0", "1", "*", "~", "-", "=", "|"];
+      const GLYPH_DOT   = 1;
+      const GLYPH_COMMA = 2;
+      const GLYPH_COLON = 3;
+      const GLYPH_SEMI  = 4;
+      const GLYPH_ZERO  = 5;
+      const GLYPH_ONE   = 6;
+      const GLYPH_STAR  = 7;
+      const GLYPH_WAVE  = 8;  // '~' riak ombak horizontal
+      const GLYPH_DASH  = 9;  // '-' riak halus & marka jalan
+      const GLYPH_CURB  = 10; // '=' garis tepi dermaga & trotoar
+      const GLYPH_PIPE  = 11; // '|' tiang lampu jalan
+
+      const BINARY_DUST_GLYPHS = ["0", "1", "0", "1", ":", ";", ".", "*"];
+
+      // 16 Hue TrueColor sinematik malam Hong Kong x 5 tingkat kecerahan = 80 shade pre-baked
+      const HUE_NAVY    = 0;
+      const HUE_CYAN    = 1;
+      const HUE_ICE     = 2;
+      const HUE_TEAL    = 3;
+      const HUE_VIOLET  = 4;
+      const HUE_MAGENTA = 5;
+      const HUE_PINK    = 6;
+      const HUE_CRIMSON = 7;
+      const HUE_SCARLET = 8;
+      const HUE_AMBER   = 9;
+      const HUE_GOLD    = 10;
+      const HUE_YELLOW  = 11;
+      const HUE_ASPHALT = 12;
+      const HUE_MIXNEON = 13;
+      const HUE_WHITE   = 14;
+      const HUE_SKYBLUE = 15;
+
+      const HUE_RGB = [
+        [34,  58,  126], // 0  NAVY
+        [0,   245, 255], // 1  CYAN
+        [176, 246, 255], // 2  ICE
+        [18,  188, 228], // 3  TEAL
+        [144, 52,  255], // 4  VIOLET
+        [238, 48,  255], // 5  MAGENTA
+        [255, 76,  196], // 6  PINK
+        [255, 22,  64],  // 7  CRIMSON (neon merah & lampu belakang mobil menyala kontras)
+        [255, 76,  44],  // 8  SCARLET (lampion merah-emas)
+        [255, 148, 42],  // 9  AMBER
+        [255, 202, 68],  // 10 GOLD (jendela, plang emas, lampion)
+        [255, 244, 138], // 11 YELLOW (kabin kuning hangat feri sangat kontras)
+        [52,  70,  106], // 12 ASPHALT (permukaan aspal basah redup tenang)
+        [192, 92,  220], // 13 MIXNEON
+        [255, 255, 255], // 14 WHITE (lampu depan mobil putih terang & bintang)
+        [86,  166, 242]  // 15 SKYBLUE (bodi mobil metalik solid)
+      ];
+
+      const SHADE_LEVELS = 5;
+      // Level 1 (~38%): air, riak, aspal & trotoar terbaca jelas (~35-40% dari bodi kapal/mobil)
+      // Level 3-4 (86%-118%): bodi solid kapal feri, mobil, & lampu super terang tetap paling menonjol
+      const LEVEL_MULT = [0.22, 0.38, 0.56, 0.86, 1.18];
+      const TOTAL_SHADES = HUE_RGB.length * SHADE_LEVELS;
+
+      function packShade(hue, level) {
+        const lv = level < 0 ? 0 : (level > 4 ? 4 : level);
+        return hue * SHADE_LEVELS + lv;
+      }
+
+      // =========================================================================
+      // 3. DETEKSI PERANGKAT, VIEWPORT LANDSCAPE, CANVAS & ATLAS OFFSCREEN
+      // =========================================================================
+      const ua = navigator.userAgent || "";
+      const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      const isMobile = /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(ua) ||
+                       (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+
+      const viewportEl = document.getElementById("viewport");
+      const canvas = document.getElementById("stage");
+      const ctx = canvas.getContext("2d", { alpha: false });
+      const startScreen = document.getElementById("start-screen");
+
+      // Offscreen Pre-rendered Font Glyph Atlas (1 tekstur GPU -> drawImage ultra cepat)
+      const atlasCanvas = document.createElement("canvas");
+      const atlasCtx = atlasCanvas.getContext("2d", { alpha: true });
+      let atlasCellW = 10;
+      let atlasCellH = 16;
+
+      // Offscreen Bloom ringan (tanpa shadowBlur!)
+      const bloomCanvas = document.createElement("canvas");
+      const bloomCtx = bloomCanvas.getContext("2d", { alpha: true });
+
+      let rawWinW = 0;
+      let rawWinH = 0;
+      let isPortraitForced = false;
+      let viewW = 1280;
+      let viewH = 720;
+      let dpr = 1;
+
+      let cols = 196;
+      let rows = 70;
+      let cellW = 6.5;
+      let cellH = 10.2;
+      let totalCells = 0;
+
+      // Typed arrays Z-buffer & glyph buffer (zero allocation per frame)
+      let zBuf = new Float32Array(0);
+      let charBuf = new Uint8Array(0);
+      let shadeBuf = new Uint8Array(0);
+
+      function rebuildGlyphAtlas() {
+        atlasCellW = Math.max(8, Math.ceil(cellW * dpr));
+        atlasCellH = Math.max(12, Math.ceil(cellH * dpr));
+        atlasCanvas.width = ATLAS_GLYPHS.length * atlasCellW;
+        atlasCanvas.height = TOTAL_SHADES * atlasCellH;
+
+        atlasCtx.clearRect(0, 0, atlasCanvas.width, atlasCanvas.height);
+        const pxFont = Math.max(8, Math.round(atlasCellH * 0.94));
+        atlasCtx.font = `700 ${pxFont}px "Cascadia Mono", "SF Mono", "Consolas", "Menlo", "Courier New", monospace`;
+        atlasCtx.textAlign = "center";
+        atlasCtx.textBaseline = "middle";
+
+        const halfW = atlasCellW * 0.5;
+        const halfH = atlasCellH * 0.52;
+
+        for (let h = 0; h < HUE_RGB.length; h++) {
+          const base = HUE_RGB[h];
+          for (let lv = 0; lv < SHADE_LEVELS; lv++) {
+            const mult = LEVEL_MULT[lv];
+            const r = Math.min(255, Math.round(base[0] * mult));
+            const g = Math.min(255, Math.round(base[1] * mult));
+            const b = Math.min(255, Math.round(base[2] * mult));
+            atlasCtx.fillStyle = `rgb(${r},${g},${b})`;
+
+            const y = (h * SHADE_LEVELS + lv) * atlasCellH + halfH;
+            for (let gIdx = 0; gIdx < ATLAS_GLYPHS.length; gIdx++) {
+              atlasCtx.fillText(ATLAS_GLYPHS[gIdx], gIdx * atlasCellW + halfW, y);
+            }
+          }
+        }
+      }
+
+      // =========================================================================
+      // 4. AUDIO SINKRON WAJIB JALAN DI HP (iOS & ANDROID) + ANALYSER OPSIONAL
+      // =========================================================================
+      const audio = document.getElementById("music");
+      audio.setAttribute("playsinline", "");
+      audio.setAttribute("webkit-playsinline", "");
+
+      let audioSourceIdx = 0;
+      audio.addEventListener("error", () => {
+        if (audioSourceIdx + 1 < AUDIO_SOURCES.length) {
+          audioSourceIdx++;
+          audio.src = AUDIO_SOURCES[audioSourceIdx];
+        }
+      });
+
+      let audioCtx = null;
+      let analyser = null;
+      let freqData = null;
+      let webAudioActive = false;
+      let blobFallbackActive = false;
+      let started = false;
+      let initialSeekDone = false;
+      let startTimestamp = 0;
+      let lastFrameTime = 0;
+      let prevElapsed = 0;
+      let showCalibTimer = false; // Shortcut keyboard rahasia 'S' (default mati/tersembunyi)
+
+      const audioEnergy = {
+        subBass: 0,
+        bass: 0,
+        mid: 0,
+        high: 0,
+        avgBass: 0.14,
+        beat: 0,
+        skyGlow: 0.18,
+        shakeX: 0,
+        shakeY: 0
+      };
+
+      function jumpToStartSec() {
+        try {
+          audio.currentTime = START_SEC;
+          initialSeekDone = true;
+        } catch (_) {}
+      }
+
+      function initOptionalAnalyserNonBlocking() {
+        // Di iOS WebKit, createMediaElementSource sering membisukan <audio>; lewati agar suara <audio> 100% aman
+        if (isIOS || webAudioActive) return;
+        const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextCtor) return;
+        try {
+          if (!audioCtx) {
+            audioCtx = new AudioContextCtor();
+          }
+          const attach = () => {
+            if (webAudioActive || !audioCtx || audioCtx.state !== "running") return;
+            try {
+              const source = audioCtx.createMediaElementSource(audio);
+              analyser = audioCtx.createAnalyser();
+              analyser.fftSize = 256;
+              analyser.smoothingTimeConstant = 0.76;
+              freqData = new Uint8Array(analyser.frequencyBinCount);
+              source.connect(analyser);
+              analyser.connect(audioCtx.destination);
+              webAudioActive = true;
+            } catch (_) {
+              analyser = null;
+              freqData = null;
+              webAudioActive = false;
+            }
+          };
+
+          if (audioCtx.state === "running") {
+            attach();
+          } else {
+            const p = audioCtx.resume();
+            if (p && typeof p.then === "function") {
+              p.then(attach).catch(() => {});
+            }
+          }
+        } catch (_) {
+          webAudioActive = false;
+        }
+      }
+
+      async function ensureBlobSeekFallback() {
+        if (blobFallbackActive) return;
+        blobFallbackActive = true;
+        try {
+          const resp = await fetch(AUDIO_SOURCES[audioSourceIdx]);
+          if (!resp.ok) return;
+          const blob = await resp.blob();
+          const url = URL.createObjectURL(blob);
+          audio.src = url;
+          audio.load();
+          const onReady = () => {
+            jumpToStartSec();
+            const p = audio.play();
+            if (p && typeof p.catch === "function") p.catch(() => {});
+          };
+          if (audio.readyState >= 1) onReady();
+          else audio.addEventListener("loadedmetadata", onReady, { once: true });
+        } catch (_) {}
+      }
+
+      function enforceLoopWindow() {
+        if (!started || audio.readyState < 1) return;
+        const t = audio.currentTime;
+        if (t >= END_SEC || audio.ended) {
+          try {
+            audio.currentTime = START_SEC;
+          } catch (_) {}
+          resetLyricsOnLoop();
+          if (audio.paused) {
+            const p = audio.play();
+            if (p && typeof p.catch === "function") p.catch(() => {});
+          }
+        } else if (initialSeekDone && t < START_SEC - 0.4 && audio.readyState >= 2 && !audio.seeking) {
+          try {
+            audio.currentTime = START_SEC;
+          } catch (_) {}
+        }
+      }
+
+      audio.addEventListener("timeupdate", enforceLoopWindow);
+      audio.addEventListener("ended", enforceLoopWindow);
+
+      // Handler gestur awal 100% SINKRON (tanpa await sebelum audio.play()) agar autoplay HP iOS & Android tidak pernah diblokir
+      function beginExperience(evt) {
+        if (started) return;
+        if (evt && evt.type === "pointerdown" && evt.button && evt.button !== 0) return;
+        started = true;
+
+        // 1. Lompat ke START_SEC segera jika metadata siap, atau pasang listener sekali jalan loadedmetadata/canplay
+        if (audio.readyState >= 1) {
+          jumpToStartSec();
+        } else {
+          const seekOnce = () => {
+            audio.removeEventListener("loadedmetadata", seekOnce);
+            audio.removeEventListener("canplay", seekOnce);
+            jumpToStartSec();
+            if (audio.paused) {
+              const p2 = audio.play();
+              if (p2 && typeof p2.catch === "function") p2.catch(() => {});
+            }
+          };
+          audio.addEventListener("loadedmetadata", seekOnce, { once: true });
+          audio.addEventListener("canplay", seekOnce, { once: true });
+        }
+
+        // 2. Panggil audio.play() LANGSUNG & SINKRON dalam gestur pengguna (tanpa await sebelumnya!)
+        audio.muted = false;
+        try {
+          const playPromise = audio.play();
+          if (playPromise && typeof playPromise.catch === "function") {
+            playPromise.catch(() => {});
+          }
+        } catch (_) {}
+
+        // 3. Hubungkan Web Audio AnalyserNode secara opsional & non-blocking
+        initOptionalAnalyserNonBlocking();
+
+        // 4. Hilangkan layar awal secara permanen
+        if (startScreen && startScreen.parentNode) {
+          startScreen.parentNode.removeChild(startScreen);
+        }
+
+        startTimestamp = performance.now();
+        lastFrameTime = startTimestamp;
+        requestAnimationFrame(renderFrame);
+
+        // 5. Fallback seek untuk server statis tanpa HTTP Range (mis. python -m http.server)
+        setTimeout(() => {
+          if (audio.readyState >= 2 && audio.currentTime < START_SEC - 1.5) {
+            jumpToStartSec();
+            setTimeout(() => {
+              if (audio.readyState >= 2 && audio.currentTime < START_SEC - 1.5) {
+                ensureBlobSeekFallback();
+              }
+            }, 300);
+          }
+        }, 280);
+      }
+
+      startScreen.addEventListener("pointerdown", beginExperience);
+      startScreen.addEventListener("click", beginExperience);
+      startScreen.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          beginExperience(e);
+        }
+      });
+
+      // Pemulihan pasif tanpa UI bila OS ponsel sempat menjeda pemutaran
+      function resumeIfPausedOnTap() {
+        if (!started) return;
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume().catch(() => {});
+        }
+        if (audio.paused) {
+          if (audio.readyState >= 1 && (audio.currentTime < START_SEC - 1 || audio.currentTime >= END_SEC)) {
+            jumpToStartSec();
+          }
+          const p = audio.play();
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        }
+      }
+      document.addEventListener("pointerdown", resumeIfPausedOnTap, { passive: true });
+      document.addEventListener("click", resumeIfPausedOnTap, { passive: true });
+
+      // Shortcut keyboard rahasia 'S' untuk toggle timer kalibrasi lirik (0.00s - 27.00s) di pojok kiri atas
+      window.addEventListener("keydown", (e) => {
+        if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.key === "s" || e.key === "S") {
+          showCalibTimer = !showCalibTimer;
+        }
+      });
+
+      function updateAudioAnalysis(dt, elapsed) {
+        let rawSub = 0;
+        let rawBass = 0;
+        let rawMid = 0;
+        let rawHigh = 0;
+        let hasLiveFFT = false;
+
+        if (webAudioActive && analyser && freqData && audioCtx && audioCtx.state === "running") {
+          analyser.getByteFrequencyData(freqData);
+          for (let i = 0; i <= 3; i++) rawSub += freqData[i];
+          rawSub /= (4 * 255);
+
+          for (let i = 2; i <= 9; i++) rawBass += freqData[i];
+          rawBass /= (8 * 255);
+
+          for (let i = 10; i <= 32; i++) rawMid += freqData[i];
+          rawMid /= (23 * 255);
+
+          for (let i = 33; i <= 80; i++) rawHigh += freqData[i];
+          rawHigh /= (48 * 255);
+
+          hasLiveFFT = (rawSub + rawBass + rawMid + rawHigh) > 0.005;
+        }
+
+        // Simulasi denyut beat musikal halus sebagai fallback saat AnalyserNode tidak aktif/terblokir di HP
+        if (!hasLiveFFT) {
+          const beatFreq = 1.52; // tempo lembut balada malam ~91 BPM
+          const kick = Math.pow(0.5 + 0.5 * Math.sin(elapsed * beatFreq * Math.PI * 2), 5);
+          const swell = 0.5 + 0.5 * Math.sin(elapsed * 0.45);
+          rawSub  = 0.24 + kick * 0.44 + swell * 0.10;
+          rawBass = 0.22 + kick * 0.48 + swell * 0.08;
+          rawMid  = 0.24 + 0.22 * (0.5 + 0.5 * Math.sin(elapsed * 1.9 + 0.7));
+          rawHigh = 0.18 + 0.20 * (0.5 + 0.5 * Math.cos(elapsed * 3.4));
+        }
+
+        const kFast = Math.min(1, dt * 16);
+        const kSlow = Math.min(1, dt * 5.5);
+        audioEnergy.subBass += (rawSub - audioEnergy.subBass) * kFast;
+        audioEnergy.bass    += (rawBass - audioEnergy.bass) * kFast;
+        audioEnergy.mid     += (rawMid - audioEnergy.mid) * kSlow;
+        audioEnergy.high    += (rawHigh - audioEnergy.high) * kSlow;
+
+        audioEnergy.avgBass += (audioEnergy.bass - audioEnergy.avgBass) * Math.min(1, dt * 2.2);
+        const onset = Math.max(0, audioEnergy.bass - audioEnergy.avgBass * 1.10);
+        if (onset > 0.04) {
+          audioEnergy.beat = Math.min(1, audioEnergy.beat + onset * 3.2);
+        }
+        audioEnergy.beat *= Math.exp(-dt * 7.2);
+
+        // Intensitas Beat Glow Langit halus di belakang gedung
+        const targetSky = clamp(0.18 + audioEnergy.subBass * 0.42 + audioEnergy.beat * 0.52, 0.15, 1.0);
+        audioEnergy.skyGlow += (targetSky - audioEnergy.skyGlow) * Math.min(1, dt * 8);
+
+        const tremor = (audioEnergy.beat * 0.48 + Math.max(0, audioEnergy.subBass - 0.54) * 0.42);
+        audioEnergy.shakeX = Math.sin(elapsed * 41.0) * tremor * 0.17;
+        audioEnergy.shakeY = Math.cos(elapsed * 35.0) * tremor * 0.10;
+      }
+
+      // =========================================================================
+      // 5. DETERMINISTIC PRNG & UTILITAS MATEMATIKA 3D
+      // =========================================================================
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return () => {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      const rand = mulberry32(8522026);
+
+      function hash2D(x, y) {
+        let n = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263);
+        n = (n ^ (n >>> 13)) >>> 0;
+        n = Math.imul(n, 1274126177) >>> 0;
+        return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+      }
+
+      function clamp(v, lo, hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
+      }
+
+      function smoothstep(edge0, edge1, x) {
+        const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+        return t * t * (3 - 2 * t);
+      }
+
+      // =========================================================================
+      // 6. GEOMETRI 3D KOTA MALAM HONG KONG (GEDUNG, PLANG NEON, FERI, MOBIL)
+      // =========================================================================
+      const MAT_BUILDING = 0;
+      const MAT_BOC      = 1; // Bank of China X-truss
+      const MAT_SIGN     = 2; // Plang neon vertikal Hong Kong dengan flicker realistis
+      const MAT_SPIRE    = 3; // Puncak menara
+      const MAT_RING     = 4; // Cincin neon 3D berputar
+      const MAT_LANTERN  = 5; // Lampion terbang merah-emas
+      const MAT_PEAK     = 6; // Siluet Victoria Peak
+      const MAT_FERRY    = 7; // Feri pelabuhan (lambung + kabin kuning hangat)
+      const MAT_CAR      = 8; // Mobil di jalan raya aspal basah
+
+      const staticTris = [];
+
+      function pushTri(v0, v1, v2, uv0, uv1, uv2, mat, baseHue, accHue, winCols, winRows, seed) {
+        const ax = v1[0] - v0[0], ay = v1[1] - v0[1], az = v1[2] - v0[2];
+        const bx = v2[0] - v0[0], by = v2[1] - v0[1], bz = v2[2] - v0[2];
+        let nx = ay * bz - az * by;
+        let ny = az * bx - ax * bz;
+        let nz = ax * by - ay * bx;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        nx /= len; ny /= len; nz /= len;
+
+        staticTris.push({
+          x0: v0[0], y0: v0[1], z0: v0[2],
+          x1: v1[0], y1: v1[1], z1: v1[2],
+          x2: v2[0], y2: v2[1], z2: v2[2],
+          nx, ny, nz,
+          u0: uv0[0], w0: uv0[1],
+          u1: uv1[0], w1: uv1[1],
+          u2: uv2[0], w2: uv2[1],
+          mat, baseHue, accHue, winCols, winRows, seed
+        });
+      }
+
+      function pushQuad(v0, v1, v2, v3, mat, baseHue, accHue, winCols, winRows, seed) {
+        pushTri(v0, v1, v2, [0, 0], [0, 1], [1, 1], mat, baseHue, accHue, winCols, winRows, seed);
+        pushTri(v0, v2, v3, [0, 0], [1, 1], [1, 0], mat, baseHue, accHue, winCols, winRows, seed);
+      }
+
+      function addBox(cx, y0, cz, w, h, d, mat, baseHue, accHue, winScale, seed, taper = 1.0) {
+        const hw = w * 0.5, hd = d * 0.5;
+        const thw = hw * taper, thd = hd * taper;
+        const y1 = y0 + h;
+
+        const b0 = [cx - hw, y0, cz - hd];
+        const b1 = [cx + hw, y0, cz - hd];
+        const b2 = [cx + hw, y0, cz + hd];
+        const b3 = [cx - hw, y0, cz + hd];
+
+        const t0 = [cx - thw, y1, cz - thd];
+        const t1 = [cx + thw, y1, cz - thd];
+        const t2 = [cx + thw, y1, cz + thd];
+        const t3 = [cx - thw, y1, cz + thd];
+
+        const wc = Math.max(3, Math.round(w * winScale));
+        const wr = Math.max(5, Math.round(h * winScale * 1.3));
+        const dc = Math.max(3, Math.round(d * winScale));
+
+        pushQuad(b0, t0, t1, b1, mat, baseHue, accHue, wc, wr, seed + 1);
+        pushQuad(b1, t1, t2, b2, mat, baseHue, accHue, dc, wr, seed + 2);
+        pushQuad(b2, t2, t3, b3, mat, baseHue, accHue, wc, wr, seed + 3);
+        pushQuad(b3, t3, t0, b0, mat, baseHue, accHue, dc, wr, seed + 4);
+        pushQuad(t0, t3, t2, t1, mat, baseHue, accHue, wc, dc, seed + 5);
+      }
+
+      function addPyramid(cx, y0, cz, w, h, d, mat, baseHue, accHue, seed) {
+        const hw = w * 0.5, hd = d * 0.5;
+        const apex = [cx, y0 + h, cz];
+        const b0 = [cx - hw, y0, cz - hd];
+        const b1 = [cx + hw, y0, cz - hd];
+        const b2 = [cx + hw, y0, cz + hd];
+        const b3 = [cx - hw, y0, cz + hd];
+
+        pushTri(b0, apex, b1, [0, 0], [0.5, 1], [1, 0], mat, baseHue, accHue, 5, 8, seed + 1);
+        pushTri(b1, apex, b2, [0, 0], [0.5, 1], [1, 0], mat, baseHue, accHue, 5, 8, seed + 2);
+        pushTri(b2, apex, b3, [0, 0], [0.5, 1], [1, 0], mat, baseHue, accHue, 5, 8, seed + 3);
+        pushTri(b3, apex, b0, [0, 0], [0.5, 1], [1, 0], mat, baseHue, accHue, 5, 8, seed + 4);
+      }
+
+      // Plang iklan neon vertikal khas Hong Kong (merah, cyan, emas) dengan rangka dan strip huruf vertikal
+      function addNeonSign(x, y0, z, width, height, hue, seed) {
+        const hw = width * 0.5;
+        const b0 = [x - hw, y0, z];
+        const b1 = [x + hw, y0, z];
+        const t1 = [x + hw, y0 + height, z];
+        const t0 = [x - hw, y0 + height, z];
+        const acc = (hue === HUE_CRIMSON) ? HUE_GOLD : (hue === HUE_CYAN ? HUE_ICE : HUE_YELLOW);
+        pushQuad(b0, t0, t1, b1, MAT_SIGN, hue, acc, 2, Math.max(6, Math.round(height * 1.9)), seed);
+      }
+
+      const beacons = [];
+
+      function buildHongKongSkyline() {
+        const Z_SHIFT = 4.4; // Ruang lega di depan gedung untuk Pelabuhan + Feri + Jalan Raya Mobil
+
+        // 0) Siluet Victoria Peak latar belakang
+        const ridgePts = [
+          [-48, 8.2], [-38, 12.6], [-28, 11.0], [-18, 15.0], [-9, 13.8],
+          [0, 15.8],  [9, 13.6],   [19, 14.8],  [30, 12.2],  [40, 13.2], [48, 8.5]
+        ];
+        for (let i = 0; i < ridgePts.length - 1; i++) {
+          const [xA, yA] = ridgePts[i];
+          const [xB, yB] = ridgePts[i + 1];
+          pushQuad(
+            [xA, 0, 24.0 + Z_SHIFT], [xA, yA, 24.0 + Z_SHIFT], [xB, yB, 24.0 + Z_SHIFT], [xB, 0, 24.0 + Z_SHIFT],
+            MAT_PEAK, HUE_NAVY, HUE_VIOLET, 8, 6, 50 + i
+          );
+        }
+
+        // 1) BANK OF CHINA TOWER (kanan-tengah)
+        const bocX = 5.0, bocZ = 8.4 + Z_SHIFT;
+        addBox(bocX - 1.15, 0, bocZ - 1.15, 2.3, 19.6, 2.3, MAT_BOC, HUE_TEAL, HUE_CYAN, 2.1, 101);
+        addBox(bocX + 1.15, 0, bocZ - 1.15, 2.3, 15.0, 2.3, MAT_BOC, HUE_NAVY, HUE_ICE,  2.1, 102);
+        addBox(bocX - 1.15, 0, bocZ + 1.15, 2.3, 11.8, 2.3, MAT_BOC, HUE_NAVY, HUE_CYAN, 2.1, 103);
+        addBox(bocX + 1.15, 0, bocZ + 1.15, 2.3, 8.8,  2.3, MAT_BOC, HUE_NAVY, HUE_TEAL, 2.1, 104);
+        addPyramid(bocX - 1.15, 19.6, bocZ - 1.15, 2.25, 3.4, 2.25, MAT_BOC, HUE_TEAL, HUE_CYAN, 105);
+        addBox(bocX - 1.55, 21.8, bocZ - 1.15, 0.22, 4.2, 0.22, MAT_SPIRE, HUE_CYAN, HUE_ICE, 1, 106);
+        addBox(bocX - 0.75, 21.8, bocZ - 1.15, 0.22, 3.6, 0.22, MAT_SPIRE, HUE_CYAN, HUE_ICE, 1, 107);
+        beacons.push({ x: bocX - 1.55, y: 26.1, z: bocZ - 1.15, hue: HUE_CRIMSON, phase: 0.4 });
+        beacons.push({ x: bocX - 0.75, y: 25.5, z: bocZ - 1.15, hue: HUE_CYAN, phase: 1.9 });
+
+        // 2) TWO IFC TOWER (kiri-tengah)
+        const ifcX = -5.8, ifcZ = 7.4 + Z_SHIFT;
+        addBox(ifcX, 0,    ifcZ, 4.3, 14.0, 4.0, MAT_BUILDING, HUE_NAVY, HUE_GOLD, 2.2, 201, 0.94);
+        addBox(ifcX, 14.0, ifcZ, 3.8, 7.6,  3.5, MAT_BUILDING, HUE_SKYBLUE, HUE_CYAN, 2.2, 202, 0.88);
+        addBox(ifcX - 1.0, 21.6, ifcZ - 0.9, 0.72, 2.4, 0.72, MAT_SPIRE, HUE_GOLD, HUE_CYAN, 1, 203);
+        addBox(ifcX + 1.0, 21.6, ifcZ - 0.9, 0.72, 2.4, 0.72, MAT_SPIRE, HUE_GOLD, HUE_CYAN, 1, 204);
+        addBox(ifcX,       21.6, ifcZ + 0.9, 1.4,  2.1, 0.72, MAT_SPIRE, HUE_CYAN, HUE_GOLD, 1, 205);
+        beacons.push({ x: ifcX, y: 24.2, z: ifcZ, hue: HUE_GOLD, phase: 1.2 });
+
+        // 3) CENTRAL PLAZA / THE CENTER (tengah belakang)
+        const cpX = -0.3, cpZ = 11.4 + Z_SHIFT;
+        addBox(cpX, 0,    cpZ, 4.1, 16.2, 3.8, MAT_BUILDING, HUE_VIOLET, HUE_MAGENTA, 2.1, 301, 0.95);
+        addBox(cpX, 16.2, cpZ, 3.3, 3.7,  3.1, MAT_BUILDING, HUE_MAGENTA, HUE_CYAN,   2.1, 302, 0.84);
+        addPyramid(cpX, 19.9, cpZ, 2.7, 3.2, 2.7, MAT_SPIRE, HUE_MAGENTA, HUE_CYAN, 303);
+        addBox(cpX, 22.9, cpZ, 0.24, 3.3, 0.24, MAT_SPIRE, HUE_MAGENTA, HUE_ICE, 1, 304);
+        beacons.push({ x: cpX, y: 26.4, z: cpZ, hue: HUE_MAGENTA, phase: 2.7 });
+
+        // 4) ICC-STYLE MONOLITH (sayap kiri)
+        addBox(-23.6, 0,    9.2 + Z_SHIFT, 4.6, 16.4, 4.2, MAT_BUILDING, HUE_NAVY, HUE_CYAN, 2.2, 340, 0.92);
+        addBox(-23.6, 16.4, 9.2 + Z_SHIFT, 3.9, 6.2,  3.6, MAT_BUILDING, HUE_TEAL, HUE_GOLD, 2.2, 345, 0.88);
+        beacons.push({ x: -23.6, y: 22.8, z: 9.2 + Z_SHIFT, hue: HUE_CYAN, phase: 0.8 });
+
+        // 5) WAN CHAI / CAUSEWAY BAY TOWER (sayap kanan)
+        addBox(23.8, 0,    9.4 + Z_SHIFT, 4.4, 15.8, 4.0, MAT_BUILDING, HUE_VIOLET, HUE_MAGENTA, 2.2, 360, 0.94);
+        addBox(23.8, 15.8, 9.4 + Z_SHIFT, 3.5, 5.4,  3.3, MAT_BUILDING, HUE_MAGENTA, HUE_CRIMSON, 2.2, 365, 0.84);
+        addBox(23.8, 21.2, 9.4 + Z_SHIFT, 0.24, 2.8, 0.24, MAT_SPIRE, HUE_CRIMSON, HUE_GOLD, 1, 368);
+        beacons.push({ x: 23.8, y: 24.2, z: 9.4 + Z_SHIFT, hue: HUE_CRIMSON, phase: 2.1 });
+
+        // 6) BARISAN GEDUNG PENCAKAR LANGIT EDGE-TO-EDGE + PLANG NEON VERTIKAL MERAH/CYAN/EMAS
+        const towerSpecs = [
+          // Sayap kiri jauh
+          { x: -39.2, z: 10.8, w: 4.4, h: 14.0, d: 3.8, base: HUE_NAVY,   acc: HUE_CYAN,    sign: HUE_CRIMSON },
+          { x: -34.2, z: 9.4,  w: 4.0, h: 17.0, d: 3.6, base: HUE_VIOLET, acc: HUE_MAGENTA, sign: HUE_GOLD },
+          { x: -29.4, z: 10.2, w: 3.8, h: 14.8, d: 3.4, base: HUE_NAVY,   acc: HUE_GOLD,    sign: HUE_CYAN },
+          { x: -19.2, z: 7.8,  w: 3.5, h: 13.6, d: 3.2, base: HUE_VIOLET, acc: HUE_CRIMSON, sign: HUE_CRIMSON },
+
+          // Baris depan pelabuhan
+          { x: -15.6, z: 8.2,  w: 3.4, h: 12.8, d: 3.2, base: HUE_NAVY,   acc: HUE_CYAN,    sign: HUE_CRIMSON },
+          { x: -12.1, z: 7.2,  w: 3.1, h: 16.4, d: 3.0, base: HUE_VIOLET, acc: HUE_MAGENTA, sign: HUE_CYAN },
+          { x: -9.0,  z: 8.6,  w: 2.9, h: 13.8, d: 2.9, base: HUE_NAVY,   acc: HUE_GOLD,    sign: HUE_GOLD },
+          { x: -1.6,  z: 7.5,  w: 2.7, h: 11.4, d: 2.6, base: HUE_VIOLET, acc: HUE_CRIMSON, sign: HUE_CRIMSON },
+          { x: 1.7,   z: 7.8,  w: 2.6, h: 10.6, d: 2.5, base: HUE_NAVY,   acc: HUE_GOLD,    sign: HUE_GOLD },
+          { x: 9.6,   z: 7.2,  w: 3.2, h: 15.8, d: 3.0, base: HUE_VIOLET, acc: HUE_MAGENTA, sign: HUE_CYAN },
+          { x: 13.2,  z: 8.2,  w: 3.4, h: 13.4, d: 3.1, base: HUE_NAVY,   acc: HUE_GOLD,    sign: HUE_CRIMSON },
+          { x: 16.8,  z: 8.8,  w: 3.5, h: 11.8, d: 3.2, base: HUE_VIOLET, acc: HUE_CYAN,    sign: HUE_GOLD },
+          { x: 20.1,  z: 7.9,  w: 3.3, h: 14.2, d: 3.1, base: HUE_NAVY,   acc: HUE_GOLD,    sign: HUE_CYAN },
+
+          // Sayap kanan jauh
+          { x: 28.6,  z: 9.8,  w: 3.9, h: 16.8, d: 3.5, base: HUE_NAVY,   acc: HUE_CYAN,    sign: HUE_GOLD },
+          { x: 33.6,  z: 9.2,  w: 4.1, h: 14.6, d: 3.6, base: HUE_VIOLET, acc: HUE_MAGENTA, sign: HUE_CRIMSON },
+          { x: 38.8,  z: 10.6, w: 4.5, h: 13.4, d: 3.8, base: HUE_NAVY,   acc: HUE_GOLD,    sign: HUE_CYAN },
+
+          // Baris dalam belakang
+          { x: -35.8, z: 15.4, w: 4.6, h: 16.4, d: 4.0, base: HUE_NAVY,   acc: HUE_CYAN,    sign: null },
+          { x: -27.2, z: 14.8, w: 4.4, h: 18.6, d: 3.8, base: HUE_NAVY,   acc: HUE_CRIMSON, sign: null },
+          { x: -20.6, z: 13.2, w: 4.0, h: 15.8, d: 3.8, base: HUE_VIOLET, acc: HUE_MAGENTA, sign: null },
+          { x: -15.2, z: 13.6, w: 3.8, h: 18.8, d: 3.5, base: HUE_NAVY,   acc: HUE_CYAN,    sign: null },
+          { x: -10.2, z: 12.8, w: 3.6, h: 17.4, d: 3.5, base: HUE_VIOLET, acc: HUE_GOLD,    sign: null },
+          { x: -4.8,  z: 14.2, w: 3.6, h: 19.0, d: 3.6, base: HUE_NAVY,   acc: HUE_CRIMSON, sign: null },
+          { x: 3.8,   z: 13.8, w: 3.5, h: 18.2, d: 3.4, base: HUE_VIOLET, acc: HUE_MAGENTA, sign: null },
+          { x: 8.6,   z: 13.0, w: 3.8, h: 19.4, d: 3.6, base: HUE_NAVY,   acc: HUE_CYAN,    sign: null },
+          { x: 14.8,  z: 13.6, w: 3.9, h: 17.0, d: 3.6, base: HUE_VIOLET, acc: HUE_GOLD,    sign: null },
+          { x: 20.4,  z: 13.2, w: 4.2, h: 15.2, d: 3.8, base: HUE_NAVY,   acc: HUE_CRIMSON, sign: null },
+          { x: 27.6,  z: 15.0, w: 4.4, h: 18.8, d: 3.8, base: HUE_NAVY,   acc: HUE_MAGENTA, sign: null },
+          { x: 35.6,  z: 15.2, w: 4.6, h: 16.6, d: 4.0, base: HUE_NAVY,   acc: HUE_CYAN,    sign: null },
+
+          // Podium tepi air menyambung penuh
+          { x: -32.0, z: 6.2,  w: 4.2, h: 5.2,  d: 2.4, base: HUE_NAVY,   acc: HUE_CRIMSON, sign: HUE_CYAN },
+          { x: -24.5, z: 6.0,  w: 3.8, h: 5.6,  d: 2.3, base: HUE_NAVY,   acc: HUE_GOLD,    sign: HUE_CRIMSON },
+          { x: -18.0, z: 5.9,  w: 3.8, h: 5.0,  d: 2.4, base: HUE_VIOLET, acc: HUE_GOLD,    sign: HUE_GOLD },
+          { x: -11.2, z: 5.7,  w: 3.2, h: 5.8,  d: 2.2, base: HUE_NAVY,   acc: HUE_CYAN,    sign: HUE_CRIMSON },
+          { x: -3.2,  z: 6.0,  w: 2.8, h: 4.8,  d: 2.2, base: HUE_VIOLET, acc: HUE_MAGENTA, sign: HUE_CYAN },
+          { x: 7.2,   z: 5.8,  w: 3.2, h: 6.0,  d: 2.3, base: HUE_NAVY,   acc: HUE_CRIMSON, sign: HUE_GOLD },
+          { x: 15.2,  z: 6.1,  w: 3.6, h: 5.4,  d: 2.3, base: HUE_NAVY,   acc: HUE_CYAN,    sign: HUE_CRIMSON },
+          { x: 24.8,  z: 6.1,  w: 4.0, h: 5.6,  d: 2.4, base: HUE_VIOLET, acc: HUE_GOLD,    sign: HUE_CYAN },
+          { x: 32.2,  z: 6.3,  w: 4.2, h: 5.0,  d: 2.4, base: HUE_NAVY,   acc: HUE_MAGENTA, sign: HUE_GOLD }
+        ];
+
+        for (let i = 0; i < towerSpecs.length; i++) {
+          const t = towerSpecs[i];
+          const tz = t.z + Z_SHIFT;
+          const seed = 400 + i * 17;
+          addBox(t.x, 0, tz, t.w, t.h, t.d, MAT_BUILDING, t.base, t.acc, 2.2, seed);
+
+          if (t.h >= 12.5) {
+            const capH = 1.4 + (i % 3) * 0.65;
+            addBox(t.x, t.h, tz, t.w * 0.64, capH, t.d * 0.64, MAT_BUILDING, t.base, t.acc, 1.9, seed + 8);
+            if (i % 2 === 0) {
+              addBox(t.x, t.h + capH, tz, 0.20, 2.4, 0.20, MAT_SPIRE, t.acc, HUE_ICE, 1, seed + 12);
+              beacons.push({ x: t.x, y: t.h + capH + 2.5, z: tz, hue: t.acc, phase: i * 0.85 });
+            }
+          }
+
+          if (t.sign !== null) {
+            const side = (i % 2 === 0) ? 1 : -1;
+            const signH = Math.min(t.h * 0.62, 6.8);
+            const signY = Math.max(1.5, t.h * 0.24);
+            addNeonSign(
+              t.x + side * (t.w * 0.5 + 0.52),
+              signY,
+              tz - t.d * 0.5 - 0.16,
+              0.92,
+              signH,
+              t.sign,
+              seed + 14
+            );
+          }
+        }
+
+        const heroSigns = [
+          { x: -13.9, y: 4.0, z: 5.5 + Z_SHIFT, w: 1.08, h: 6.4, hue: HUE_CRIMSON, seed: 801 },
+          { x: -7.9,  y: 5.2, z: 5.6 + Z_SHIFT, w: 1.02, h: 7.2, hue: HUE_CYAN,    seed: 802 },
+          { x: -3.5,  y: 4.5, z: 5.8 + Z_SHIFT, w: 1.00, h: 6.0, hue: HUE_GOLD,    seed: 803 },
+          { x: 2.8,   y: 5.0, z: 5.9 + Z_SHIFT, w: 1.08, h: 6.8, hue: HUE_CRIMSON, seed: 804 },
+          { x: 8.1,   y: 4.8, z: 5.6 + Z_SHIFT, w: 1.02, h: 6.6, hue: HUE_GOLD,    seed: 805 },
+          { x: 14.9,  y: 4.6, z: 5.8 + Z_SHIFT, w: 1.08, h: 6.2, hue: HUE_CYAN,    seed: 806 },
+          { x: 21.8,  y: 4.4, z: 6.0 + Z_SHIFT, w: 1.04, h: 6.4, hue: HUE_CRIMSON, seed: 807 },
+          { x: -21.2, y: 4.6, z: 6.0 + Z_SHIFT, w: 1.04, h: 6.6, hue: HUE_GOLD,    seed: 808 }
+        ];
+        for (let i = 0; i < heroSigns.length; i++) {
+          const s = heroSigns[i];
+          addNeonSign(s.x, s.y, s.z, s.w, s.h, s.hue, s.seed);
+        }
+      }
+
+      buildHongKongSkyline();
+
+      // =========================================================================
+      // 7. CINCIN NEON 3D, LAMPION TERBANG MERAH-EMAS, FERI & MOBIL JALAN RAYA
+      // =========================================================================
+      function createTorusTemplate(majorR, minorR, majSeg, minSeg) {
+        const quads = [];
+        for (let i = 0; i < majSeg; i++) {
+          const a0 = (i / majSeg) * Math.PI * 2;
+          const a1 = ((i + 1) / majSeg) * Math.PI * 2;
+          const ca0 = Math.cos(a0), sa0 = Math.sin(a0);
+          const ca1 = Math.cos(a1), sa1 = Math.sin(a1);
+          for (let j = 0; j < minSeg; j++) {
+            const b0 = (j / minSeg) * Math.PI * 2;
+            const b1 = ((j + 1) / minSeg) * Math.PI * 2;
+            const cb0 = Math.cos(b0), sb0 = Math.sin(b0);
+            const cb1 = Math.cos(b1), sb1 = Math.sin(b1);
+            const pt = (ca, sa, cb, sb) => [
+              (majorR + minorR * cb) * ca,
+              minorR * sb,
+              (majorR + minorR * cb) * sa
+            ];
+            const am = (a0 + a1) * 0.5;
+            const bm = (b0 + b1) * 0.5;
+            quads.push({
+              v0: pt(ca0, sa0, cb0, sb0),
+              v1: pt(ca1, sa1, cb0, sb0),
+              v2: pt(ca1, sa1, cb1, sb1),
+              v3: pt(ca0, sa0, cb1, sb1),
+              nx: Math.cos(bm) * Math.cos(am),
+              ny: Math.sin(bm),
+              nz: Math.cos(bm) * Math.sin(am),
+              u: i / majSeg
+            });
+          }
+        }
+        return quads;
+      }
+
+      const outerRingTemplate = createTorusTemplate(7.2, 0.32, isMobile ? 28 : 40, 6);
+      const innerRingTemplate = createTorusTemplate(4.9, 0.26, isMobile ? 24 : 32, 6);
+
+      // Template Lampion Terbang 3D merah-emas
+      function createLanternTemplate(radius, height) {
+        const segs = 8;
+        const tris = [];
+        const top = [0, height * 0.58, 0];
+        const bot = [0, -height * 0.58, 0];
+        const ringU = [];
+        const ringL = [];
+        for (let i = 0; i < segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          ringU.push([Math.cos(a) * radius, height * 0.24, Math.sin(a) * radius]);
+          ringL.push([Math.cos(a) * radius, -height * 0.24, Math.sin(a) * radius]);
+        }
+        const addFacet = (a, b, c) => {
+          const ax = b[0] - a[0], ay = b[1] - a[1], az = b[2] - a[2];
+          const bx = c[0] - a[0], by = c[1] - a[1], bz = c[2] - a[2];
+          let nx = ay * bz - az * by;
+          let ny = az * bx - ax * bz;
+          let nz = ax * by - ay * bx;
+          const len = Math.hypot(nx, ny, nz) || 1;
+          tris.push({ v0: a, v1: b, v2: c, nx: nx / len, ny: ny / len, nz: nz / len });
+        };
+        for (let i = 0; i < segs; i++) {
+          const ni = (i + 1) % segs;
+          addFacet(ringU[i], top, ringU[ni]);
+          addFacet(ringL[i], ringU[ni], ringL[ni]);
+          addFacet(ringL[i], ringU[i], ringU[ni]);
+          addFacet(bot, ringL[i], ringL[ni]);
+        }
+        return tris;
+      }
+
+      const lanternTemplate = createLanternTemplate(0.56, 1.08);
+
+      // 15 Lampion terbang kecil merah-emas melayang naik perlahan di antara gedung
+      const flyingLanterns = [];
+      for (let i = 0; i < 15; i++) {
+        const slotX = -24 + (i / 14) * 48 + (rand() - 0.5) * 2.2;
+        flyingLanterns.push({
+          baseX: slotX,
+          z: 7.4 + (i % 5) * 2.2,
+          startY: (i * 1.9 + rand() * 3.0) % 24,
+          riseSpeed: 0.72 + (i % 3) * 0.22,
+          swayAmp: 0.65 + rand() * 0.65,
+          swayFreq: 0.55 + rand() * 0.45,
+          scale: 0.64 + (i % 3) * 0.18,
+          hue: (i % 3 === 0) ? HUE_GOLD : ((i % 3 === 1) ? HUE_CRIMSON : HUE_SCARLET),
+          coreHue: (i % 2 === 0) ? HUE_YELLOW : HUE_GOLD,
+          phase: rand() * Math.PI * 2
+        });
+      }
+
+      // 2 Kapal Feri pelabuhan (lebih besar, padat karakter 0/1, kuning hangat sangat kontras)
+      const ferries = [
+        {
+          x0: -26, xSpan: 52, dir: 1, z: 2.6, length: 7.8, height: 2.35, width: 1.9,
+          speed: 1 / LOOP_DUR, phase: 0.28, seed: 1101
+        },
+        {
+          x0: 27, xSpan: 54, dir: -1, z: 6.4, length: 6.8, height: 2.05, width: 1.7,
+          speed: 1 / LOOP_DUR, phase: 0.68, seed: 1102
+        }
+      ];
+
+      // 8 Mobil jalan raya (jalur rapi di dalam batas trotoar atas-bawah, bodi solid 0/1, lampu putih & merah super terang)
+      const cars = [];
+      for (let i = 0; i < 8; i++) {
+        const lane = i % 2; // 0 = jalur dekat menuju kanan (+X), 1 = jalur jauh menuju kiri (-X)
+        const slot = (i >> 1);
+        cars.push({
+          lane,
+          dir: lane === 0 ? 1 : -1,
+          z: lane === 0 ? -3.0 : -1.0,
+          xOffset: slot * 13.5 - 20.0 + (lane * 4.5),
+          speed: (lane === 0 ? 6.8 : 6.1) + (slot % 2) * 0.6,
+          length: lane === 0 ? 3.6 : 3.2,
+          height: lane === 0 ? 1.14 : 1.04,
+          width: lane === 0 ? 1.36 : 1.24,
+          bodyHue: (i % 2 === 0) ? HUE_SKYBLUE : HUE_ICE,
+          seed: 1300 + i * 19
+        });
+      }
+
+      // 7 Tiang lampu jalan kecil berjajar di tepi atas jalan raya (dengan pendar cahaya tipis di aspal)
+      const streetLamps = [];
+      for (let i = 0; i < 7; i++) {
+        streetLamps.push({
+          x: -27 + i * 9.0,
+          z: 0.35,
+          height: 2.35,
+          phase: i * 1.1
+        });
+      }
+
+      // =========================================================================
+      // 8. PARTIKEL HUJAN BINER 3D MIRING (MONSOON RAIN) & BINTANG LANGIT
+      // =========================================================================
+      const RAIN_COUNT = isMobile ? 220 : 380;
+      const rainDrops = [];
+      for (let i = 0; i < RAIN_COUNT; i++) {
+        const colorPick = rand();
+        const hue = colorPick < 0.56
+          ? HUE_CYAN
+          : (colorPick < 0.82 ? HUE_ICE : (colorPick < 0.93 ? HUE_MAGENTA : HUE_GOLD));
+        const foreground = i < Math.floor(RAIN_COUNT * 0.36);
+        rainDrops.push({
+          x: (rand() - 0.5) * 86,
+          y: rand() * 34,
+          z: foreground ? (-17 + rand() * 14) : (-3 + rand() * 24),
+          speed: (foreground ? 16 : 12) + rand() * 10,
+          len: foreground ? (3 + Math.floor(rand() * 2)) : 2,
+          bit: rand() < 0.5 ? GLYPH_ZERO : GLYPH_ONE,
+          hue,
+          bright: (foreground ? 0.78 : 0.50) + rand() * 0.36
+        });
+      }
+
+      const skyDust = [];
+      const SKY_DUST_COUNT = isMobile ? 64 : 110;
+      for (let i = 0; i < SKY_DUST_COUNT; i++) {
+        skyDust.push({
+          fx: rand(),
+          fy: rand() * 0.34,
+          phase: rand() * Math.PI * 2,
+          speed: 0.7 + rand() * 1.4,
+          hue: rand() < 0.52 ? HUE_CYAN : (rand() < 0.80 ? HUE_MAGENTA : HUE_GOLD),
+          glyph: rand() < 0.38 ? GLYPH_STAR : (rand() < 0.72 ? GLYPH_DOT : GLYPH_COLON)
+        });
+      }
+
+      // =========================================================================
+      // 9. KAMERA 3D SINEMATIK (EDGE-TO-EDGE: SKYLINE + HARBOUR + WET ROAD)
+      // =========================================================================
+      const cam = {
+        px: 0, py: 5.4, pz: -24,
+        rx: 1, ry: 0, rz: 0,
+        ux: 0, uy: 1, uz: 0,
+        fx: 0, fy: 0, fz: 1,
+        focalX: 1,
+        focalY: 1,
+        halfCols: 98,
+        halfRows: 35,
+        shoreRow: 42,
+        roadStartRow: 52,
+        lowerCurbRow: 64
+      };
+
+      function updateCamera(elapsed) {
+        const cycle = (elapsed / LOOP_DUR) * Math.PI * 2;
+        const orbitAngle = Math.sin(cycle) * 0.28 + Math.sin(cycle * 2) * 0.035;
+        const pushFactor = 0.5 - 0.5 * Math.cos(cycle);
+        const dist = 31.4 - pushFactor * 3.2;
+
+        const targetX = Math.sin(cycle) * 1.6;
+        const targetY = 5.0 + pushFactor * 0.55;
+        const targetZ = 10.0;
+
+        cam.px = targetX + Math.sin(orbitAngle) * dist + audioEnergy.shakeX;
+        cam.py = 7.1 + pushFactor * 0.45 + Math.sin(cycle * 2) * 0.24 + audioEnergy.shakeY;
+        cam.pz = targetZ - Math.cos(orbitAngle) * dist;
+
+        let fx = targetX - cam.px;
+        let fy = targetY - cam.py;
+        let fz = targetZ - cam.pz;
+        const fLen = Math.hypot(fx, fy, fz) || 1;
+        fx /= fLen; fy /= fLen; fz /= fLen;
+
+        let rx = fz;
+        let ry = 0;
+        let rz = -fx;
+        const rLen = Math.hypot(rx, rz) || 1;
+        rx /= rLen; rz /= rLen;
+
+        let ux = fy * rz - fz * ry;
+        let uy = fz * rx - fx * rz;
+        let uz = fx * ry - fy * rx;
+
+        const roll = Math.sin(cycle) * 0.015 + audioEnergy.shakeX * 0.022;
+        const cr = Math.cos(roll), sr = Math.sin(roll);
+        cam.fx = fx; cam.fy = fy; cam.fz = fz;
+        cam.rx = rx * cr + ux * sr;
+        cam.ry = ry * cr + uy * sr;
+        cam.rz = rz * cr + uz * sr;
+        cam.ux = ux * cr - rx * sr;
+        cam.uy = uy * cr - ry * sr;
+        cam.uz = uz * cr - rz * sr;
+
+        const fovRad = 55 * Math.PI / 180;
+        const tanHalf = Math.tan(fovRad * 0.5);
+        cam.halfCols = cols * 0.5;
+        cam.halfRows = rows * 0.5;
+        cam.focalY = cam.halfRows / tanHalf;
+        cam.focalX = cam.focalY * (cellH / cellW);
+
+        // Hitung baris garis pantai pelabuhan (z = 9.8), batas atas jalan (z = 0.2), & trotoar bawah (z = -5.6)
+        const tmp = [0, 0, 0];
+        if (projectPoint(targetX, 0, 9.8, tmp)) {
+          cam.shoreRow = clamp(Math.floor(tmp[1]), Math.floor(rows * 0.52), Math.floor(rows * 0.62));
+        } else {
+          cam.shoreRow = Math.floor(rows * 0.58);
+        }
+
+        if (projectPoint(targetX, 0, 0.2, tmp)) {
+          cam.roadStartRow = clamp(Math.floor(tmp[1]), Math.max(cam.shoreRow + 7, Math.floor(rows * 0.69)), Math.floor(rows * 0.76));
+        } else {
+          cam.roadStartRow = Math.floor(rows * 0.73);
+        }
+
+        if (projectPoint(targetX, 0, -4.7, tmp)) {
+          cam.lowerCurbRow = clamp(Math.floor(tmp[1]), Math.min(rows - 4, cam.roadStartRow + 7), rows - 5);
+        } else {
+          cam.lowerCurbRow = Math.max(cam.roadStartRow + 7, rows - 6);
+        }
+      }
+
+      // =========================================================================
+      // 10. RASTERIZER SEGITIGA 3D Z-BUFFER + NORMAL SHADING (ATLAS SHADE OUTPUT)
+      // =========================================================================
+      const lightDir1 = { x: -0.62, y: 0.54, z: -0.57 };
+      const lightDir2 = { x: 0.70,  y: 0.28, z: -0.65 };
+      const lanternLight = { x: 0, y: 9.0, z: 4.0 };
+
+      function projectPoint(wx, wy, wz, out) {
+        const dx = wx - cam.px;
+        const dy = wy - cam.py;
+        const dz = wz - cam.pz;
+        const cz = dx * cam.fx + dy * cam.fy + dz * cam.fz;
+        if (cz <= 0.6) return false;
+        const cx = dx * cam.rx + dy * cam.ry + dz * cam.rz;
+        const cy = dx * cam.ux + dy * cam.uy + dz * cam.uz;
+        const invZ = 1 / cz;
+        out[0] = cam.halfCols + cx * cam.focalX * invZ;
+        out[1] = cam.halfRows - cy * cam.focalY * invZ;
+        out[2] = cz;
+        return true;
+      }
+
+      const p0 = [0, 0, 0];
+      const p1 = [0, 0, 0];
+      const p2 = [0, 0, 0];
+
+      // Fungsi flicker realistis khas lampu tabung neon Hong Kong
+      function neonSignFlicker(elapsed, seed) {
+        const s1 = Math.sin(elapsed * 7.3 + seed * 1.9);
+        const s2 = Math.sin(elapsed * 23.7 + seed * 4.3);
+        const s3 = Math.sin(elapsed * 53.1 + seed * 7.1);
+        // Sesekali kedip tajam singkat seperti neon tua terkena gerimis
+        if (s1 > 0.84 && s2 > 0.45 && s3 > 0.20) {
+          return 0.28;
+        }
+        return 0.88 + 0.12 * s2;
+      }
+
+      function rasterizeTriangle3D(
+        x0, y0, z0, x1, y1, z1, x2, y2, z2,
+        nx, ny, nz,
+        u0, w0, u1, w1, u2, w2,
+        mat, baseHue, accHue,
+        winCols, winRows, seed,
+        elapsed, pulse, bitFlip
+      ) {
+        if (mat !== MAT_SIGN && mat !== MAT_PEAK) {
+          const cx = (x0 + x1 + x2) * 0.3333333;
+          const cy = (y0 + y1 + y2) * 0.3333333;
+          const cz = (z0 + z1 + z2) * 0.3333333;
+          if (nx * (cam.px - cx) + ny * (cam.py - cy) + nz * (cam.pz - cz) <= -0.02) return;
+        }
+
+        if (!projectPoint(x0, y0, z0, p0)) return;
+        if (!projectPoint(x1, y1, z1, p1)) return;
+        if (!projectPoint(x2, y2, z2, p2)) return;
+
+        const sx0 = p0[0], sy0 = p0[1], sz0 = p0[2];
+        const sx1 = p1[0], sy1 = p1[1], sz1 = p1[2];
+        const sx2 = p2[0], sy2 = p2[1], sz2 = p2[2];
+
+        const minX = Math.max(0, Math.floor(Math.min(sx0, sx1, sx2)));
+        const maxX = Math.min(cols - 1, Math.ceil(Math.max(sx0, sx1, sx2)));
+        const minY = Math.max(0, Math.floor(Math.min(sy0, sy1, sy2)));
+        const maxY = Math.min(rows - 1, Math.ceil(Math.max(sy0, sy1, sy2)));
+
+        if (minX > maxX || minY > maxY) return;
+
+        const area = (sx1 - sx0) * (sy2 - sy0) - (sx2 - sx0) * (sy1 - sy0);
+        if (Math.abs(area) < 0.05) return;
+        const invArea = 1 / area;
+
+        // Perhitungan Normal Shading 3D pada permukaan poligon
+        const cx = (x0 + x1 + x2) * 0.3333333;
+        const cy = (y0 + y1 + y2) * 0.3333333;
+        const cz = (z0 + z1 + z2) * 0.3333333;
+        let vx = cam.px - cx, vy = cam.py - cy, vz = cam.pz - cz;
+        const vLen = Math.hypot(vx, vy, vz) || 1;
+        vx /= vLen; vy /= vLen; vz /= vLen;
+
+        const diff1 = Math.max(0, nx * lightDir1.x + ny * lightDir1.y + nz * lightDir1.z);
+        const diff2 = Math.max(0, nx * lightDir2.x + ny * lightDir2.y + nz * lightDir2.z);
+
+        let lx = lanternLight.x - cx, ly = lanternLight.y - cy, lz = lanternLight.z - cz;
+        const lDist2 = lx * lx + ly * ly + lz * lz + 20;
+        const lInv = 1 / Math.sqrt(lDist2);
+        const diffGold = Math.max(0, (nx * lx + ny * ly + nz * lz) * lInv) * (120 / lDist2);
+
+        const ndotv = Math.abs(nx * vx + ny * vy + nz * vz);
+        const rim = Math.pow(1 - ndotv, 2.2);
+        const shadeBase = 0.24 + diff1 * 0.56 + diff2 * 0.44 + diffGold * 0.45;
+
+        // Precompute flicker untuk plang neon sekali per segitiga
+        const signFlick = (mat === MAT_SIGN) ? neonSignFlicker(elapsed, seed) : 1.0;
+
+        const iz0 = 1 / sz0, iz1 = 1 / sz1, iz2 = 1 / sz2;
+        const u0z = u0 * iz0, u1z = u1 * iz1, u2z = u2 * iz2;
+        const w0z = w0 * iz0, w1z = w1 * iz1, w2z = w2 * iz2;
+
+        const de0dx = -(sy1 - sy0) * invArea;
+        const de0dy =  (sx1 - sx0) * invArea;
+        const de1dx = -(sy2 - sy1) * invArea;
+        const de1dy =  (sx2 - sx1) * invArea;
+
+        const startXC = minX + 0.5;
+        const startYC = minY + 0.5;
+        let rowE0 = ((sx1 - sx0) * (startYC - sy0) - (sy1 - sy0) * (startXC - sx0)) * invArea;
+        let rowE1 = ((sx2 - sx1) * (startYC - sy1) - (sy2 - sy1) * (startXC - sx1)) * invArea;
+
+        for (let py = minY; py <= maxY; py++) {
+          const rowOff = py * cols;
+          let e0 = rowE0;
+          let e1 = rowE1;
+
+          for (let px = minX; px <= maxX; px++) {
+            if (e0 >= -0.001 && e1 >= -0.001) {
+              const e2 = 1 - e0 - e1;
+              if (e2 >= -0.001) {
+                const invZ = e1 * iz0 + e2 * iz1 + e0 * iz2;
+                const depth = 1 / invZ;
+                const idx = rowOff + px;
+
+                if (depth < zBuf[idx]) {
+                  const fog = clamp(1.22 - depth * 0.019, 0.22, 1.0);
+                  const u = (e1 * u0z + e2 * u1z + e0 * u2z) * depth;
+                  const v = (e1 * w0z + e2 * w1z + e0 * w2z) * depth;
+
+                  let hue = baseHue;
+                  let lum = (shadeBase * 0.54 + rim * 0.36) * fog;
+                  let isEmissive = false;
+                  let forceStar = false;
+
+                  if (mat === MAT_BUILDING) {
+                    const edge = (u < 0.055 || u > 0.945 || v > 0.955);
+                    if (edge && ny < 0.5) {
+                      hue = accHue;
+                      lum = clamp((0.68 + pulse * 0.32) * fog, 0.35, 1.0);
+                      isEmissive = true;
+                    } else if (ny < 0.5) {
+                      const gx = Math.floor(u * winCols);
+                      const gy = Math.floor(v * winRows);
+                      const fu = (u * winCols) - gx;
+                      const fv = (v * winRows) - gy;
+                      if (fu > 0.14 && fu < 0.86 && fv > 0.20 && fv < 0.80) {
+                        const hVal = hash2D(gx + seed * 13, gy + seed * 29);
+                        const rowLit = hash2D(seed, gy + 7);
+                        if (hVal > (rowLit > 0.64 ? 0.36 : 0.62)) {
+                          const warmPick = hash2D(gx * 3 + seed, gy * 5);
+                          hue = (warmPick < 0.52) ? HUE_GOLD : (warmPick < 0.84 ? accHue : HUE_CYAN);
+                          lum = clamp((0.76 + 0.16 * Math.sin(elapsed * 2.5 + hVal * 26.0) + pulse * 0.25) * fog, 0.42, 1.0);
+                          isEmissive = true;
+                        }
+                      }
+                    } else {
+                      hue = (rim > 0.35) ? accHue : baseHue;
+                    }
+                  } else if (mat === MAT_BOC) {
+                    const floorBand = (v * 4.5) % 1.0;
+                    const diag1 = Math.abs(u - floorBand);
+                    const diag2 = Math.abs((1 - u) - floorBand);
+                    const onTruss = (diag1 < 0.072 || diag2 < 0.072 || u < 0.055 || u > 0.945 || floorBand < 0.055);
+                    if (onTruss) {
+                      hue = accHue;
+                      lum = clamp((0.90 + pulse * 0.28) * fog, 0.55, 1.0);
+                      isEmissive = true;
+                    } else {
+                      hue = baseHue;
+                      lum = (0.34 + diff1 * 0.42 + rim * 0.32) * fog;
+                    }
+                  } else if (mat === MAT_SIGN) {
+                    // Plang neon vertikal dengan efek flicker lampu tabung neon asli!
+                    const border = (u < 0.15 || u > 0.85 || v < 0.05 || v > 0.95);
+                    const glyphBand = Math.floor(v * winRows);
+                    const activeChar = hash2D(seed, glyphBand) > 0.16;
+                    const energy = (border ? 1.05 : (activeChar ? 0.96 : 0.32)) * signFlick * (0.94 + pulse * 0.30);
+                    hue = (border && signFlick > 0.7) ? accHue : baseHue;
+                    lum = clamp(energy * fog, 0.18, 1.0);
+                    isEmissive = (signFlick > 0.5 && (border || activeChar));
+                    if (border && signFlick > 0.85 && ((px + py + bitFlip) & 15) === 0) forceStar = true;
+                  } else if (mat === MAT_SPIRE) {
+                    hue = baseHue;
+                    lum = clamp((0.88 + pulse * 0.30) * fog, 0.5, 1.0);
+                    isEmissive = true;
+                  } else if (mat === MAT_RING) {
+                    const wave = 0.68 + 0.36 * Math.sin(u * Math.PI * 6 - elapsed * 3.2 + seed) + pulse * 0.35;
+                    const mixT = Math.sin(u * Math.PI * 2 + elapsed * 0.9);
+                    hue = (mixT >= 0) ? baseHue : accHue;
+                    lum = clamp((0.50 + (diff1 + diff2) * 0.35 + rim * 0.42) * wave * fog, 0.28, 1.0);
+                    isEmissive = true;
+                  } else if (mat === MAT_LANTERN) {
+                    // Lampion terbang merah-emas hangat
+                    const glowBeat = 0.84 + 0.16 * Math.sin(elapsed * 3.4 + seed) + pulse * 0.30;
+                    hue = (rim < 0.25 && v > 0.25 && v < 0.75) ? accHue : baseHue;
+                    lum = clamp(glowBeat * fog, 0.55, 1.0);
+                    isEmissive = true;
+                    if (rim < 0.14 && ((seed + bitFlip) & 7) === 0) forceStar = true;
+                  } else if (mat === MAT_PEAK) {
+                    const hillLight = hash2D((px + seed * 11) | 0, (py * 3) | 0) > 0.984;
+                    if (hillLight) {
+                      hue = HUE_GOLD;
+                      lum = 0.72;
+                      isEmissive = true;
+                    } else {
+                      hue = (v > 0.92) ? HUE_VIOLET : HUE_NAVY;
+                      lum = (v > 0.92) ? 0.26 : 0.14;
+                    }
+                  } else if (mat === MAT_FERRY) {
+                    // Kapal feri solid padat karakter 0/1: kabin kuning hangat menyala + lambung cyan/putih kontras
+                    const isCabinWindow = (v > 0.30 && v < 0.84 && u > 0.06 && u < 0.94);
+                    if (isCabinWindow) {
+                      hue = (u > 0.16 && u < 0.84 && ((px + seed) & 3) === 0) ? HUE_WHITE : HUE_YELLOW;
+                      lum = 1.0;
+                      isEmissive = true;
+                    } else if (v >= 0.84) {
+                      hue = HUE_GOLD;
+                      lum = 0.88;
+                      isEmissive = true;
+                    } else {
+                      hue = HUE_CYAN;
+                      lum = 0.72;
+                      isEmissive = true;
+                    }
+                  } else if (mat === MAT_CAR) {
+                    // Mobil solid padat karakter 0/1 dengan warna solid kontras di atas aspal gelap
+                    if (v > 0.56) {
+                      hue = HUE_ICE;
+                      lum = 0.82;
+                    } else {
+                      hue = baseHue;
+                      lum = 0.74;
+                    }
+                    isEmissive = true;
+                  }
+
+                  let cIdx;
+                  if (forceStar) {
+                    cIdx = GLYPH_STAR;
+                  } else if (mat === MAT_FERRY || mat === MAT_CAR) {
+                    // Objek bergerak (kapal feri & mobil) selalu memakai karakter biner padat 0/1 agar kontras tajam
+                    cIdx = ((px + py + seed) & 1) === 0 ? GLYPH_ZERO : GLYPH_ONE;
+                  } else if (lum < 0.16) {
+                    cIdx = GLYPH_DOT;
+                  } else if (lum < 0.28) {
+                    cIdx = GLYPH_COMMA;
+                  } else if (lum < 0.40) {
+                    cIdx = GLYPH_COLON;
+                  } else if (lum < 0.52) {
+                    cIdx = GLYPH_SEMI;
+                  } else {
+                    const bitSeed = ((px * 73 + py * 151 + seed + (isEmissive ? bitFlip : 0)) & 7);
+                    cIdx = (bitSeed < 4) ? GLYPH_ZERO : GLYPH_ONE;
+                  }
+
+                  const level = (mat === MAT_FERRY)
+                    ? (hue === HUE_YELLOW || hue === HUE_WHITE ? 4 : 3)
+                    : (mat === MAT_CAR
+                      ? (hue === HUE_ICE ? 4 : 3)
+                      : Math.min(4, Math.max(0, Math.floor(lum * 4.95))));
+                  zBuf[idx] = depth;
+                  charBuf[idx] = cIdx;
+                  shadeBuf[idx] = packShade(hue, level);
+                }
+              }
+            }
+            e0 += de0dx;
+            e1 += de1dx;
+          }
+          rowE0 += de0dy;
+          rowE1 += de1dy;
+        }
+      }
+
+      // =========================================================================
+      // 11. RENDER OBJEK 3D DINAMIS (CINCIN, LAMPION TERBANG, FERI, MOBIL)
+      // =========================================================================
+      function makeRotMatrix(rx, ry, rz, m) {
+        const cx = Math.cos(rx), sx = Math.sin(rx);
+        const cy = Math.cos(ry), sy = Math.sin(ry);
+        const cz = Math.cos(rz), sz = Math.sin(rz);
+        m[0] = cy * cz;
+        m[1] = sx * sy * cz - cx * sz;
+        m[2] = cx * sy * cz + sx * sz;
+        m[3] = cy * sz;
+        m[4] = sx * sy * sz + cx * cz;
+        m[5] = cx * sy * sz - sx * cz;
+        m[6] = -sy;
+        m[7] = sx * cy;
+        m[8] = cx * cy;
+      }
+
+      const rotMat = new Float32Array(9);
+
+      function renderDynamicRing(template, cx, cy, cz, rx, ry, rz, scale, hueA, hueB, seed, elapsed, pulse, bitFlip) {
+        makeRotMatrix(rx, ry, rz, rotMat);
+        const m0 = rotMat[0], m1 = rotMat[1], m2 = rotMat[2];
+        const m3 = rotMat[3], m4 = rotMat[4], m5 = rotMat[5];
+        const m6 = rotMat[6], m7 = rotMat[7], m8 = rotMat[8];
+
+        for (let i = 0; i < template.length; i++) {
+          const q = template[i];
+          const v0 = q.v0, v1 = q.v1, v2 = q.v2, v3 = q.v3;
+
+          const x0 = (m0 * v0[0] + m1 * v0[1] + m2 * v0[2]) * scale + cx;
+          const y0 = (m3 * v0[0] + m4 * v0[1] + m5 * v0[2]) * scale + cy;
+          const z0 = (m6 * v0[0] + m7 * v0[1] + m8 * v0[2]) * scale + cz;
+
+          const x1 = (m0 * v1[0] + m1 * v1[1] + m2 * v1[2]) * scale + cx;
+          const y1 = (m3 * v1[0] + m4 * v1[1] + m5 * v1[2]) * scale + cy;
+          const z1 = (m6 * v1[0] + m7 * v1[1] + m8 * v1[2]) * scale + cz;
+
+          const x2 = (m0 * v2[0] + m1 * v2[1] + m2 * v2[2]) * scale + cx;
+          const y2 = (m3 * v2[0] + m4 * v2[1] + m5 * v2[2]) * scale + cy;
+          const z2 = (m6 * v2[0] + m7 * v2[1] + m8 * v2[2]) * scale + cz;
+
+          const x3 = (m0 * v3[0] + m1 * v3[1] + m2 * v3[2]) * scale + cx;
+          const y3 = (m3 * v3[0] + m4 * v3[1] + m5 * v3[2]) * scale + cy;
+          const z3 = (m6 * v3[0] + m7 * v3[1] + m8 * v3[2]) * scale + cz;
+
+          const rnx = m0 * q.nx + m1 * q.ny + m2 * q.nz;
+          const rny = m3 * q.nx + m4 * q.ny + m5 * q.nz;
+          const rnz = m6 * q.nx + m7 * q.ny + m8 * q.nz;
+
+          const u = q.u;
+          rasterizeTriangle3D(
+            x0, y0, z0, x1, y1, z1, x2, y2, z2,
+            rnx, rny, rnz, u, 0, u, 0.5, u, 1,
+            MAT_RING, hueA, hueB, 1, 1, seed + i, elapsed, pulse, bitFlip
+          );
+          rasterizeTriangle3D(
+            x0, y0, z0, x2, y2, z2, x3, y3, z3,
+            rnx, rny, rnz, u, 0, u, 1, u, 0.5,
+            MAT_RING, hueA, hueB, 1, 1, seed + i, elapsed, pulse, bitFlip
+          );
+        }
+      }
+
+      const dynProj = [0, 0, 0];
+
+      // Lampion Terbang Merah-Emas melayang naik perlahan di antara gedung
+      function renderFlyingLanterns(elapsed, pulse, bitFlip) {
+        const riseRange = 23.0;
+        for (let i = 0; i < flyingLanterns.length; i++) {
+          const lt = flyingLanterns[i];
+          const ly = 2.0 + ((lt.startY + elapsed * lt.riseSpeed) % riseRange);
+          const lx = lt.baseX + Math.sin(elapsed * lt.swayFreq + lt.phase) * lt.swayAmp;
+          const lz = lt.z + Math.cos(elapsed * lt.swayFreq * 0.7 + lt.phase) * 0.45;
+          const sc = lt.scale * (1 + pulse * 0.14);
+          const ry = elapsed * 0.9 + lt.phase;
+          const cy = Math.cos(ry), sy = Math.sin(ry);
+
+          if (i === 7) {
+            lanternLight.x = lx;
+            lanternLight.y = ly + 1.5;
+            lanternLight.z = lz;
+          }
+
+          for (let t = 0; t < lanternTemplate.length; t++) {
+            const tri = lanternTemplate[t];
+            const a = tri.v0, b = tri.v1, c = tri.v2;
+
+            const x0 = (a[0] * cy + a[2] * sy) * sc + lx;
+            const y0 = a[1] * sc + ly;
+            const z0 = (-a[0] * sy + a[2] * cy) * sc + lz;
+
+            const x1 = (b[0] * cy + b[2] * sy) * sc + lx;
+            const y1 = b[1] * sc + ly;
+            const z1 = (-b[0] * sy + b[2] * cy) * sc + lz;
+
+            const x2 = (c[0] * cy + c[2] * sy) * sc + lx;
+            const y2 = c[1] * sc + ly;
+            const z2 = (-c[0] * sy + c[2] * cy) * sc + lz;
+
+            const rnx = tri.nx * cy + tri.nz * sy;
+            const rny = tri.ny;
+            const rnz = -tri.nx * sy + tri.nz * cy;
+
+            rasterizeTriangle3D(
+              x0, y0, z0, x1, y1, z1, x2, y2, z2,
+              rnx, rny, rnz, 0, 0, 1, 0, 0.5, 1,
+              MAT_LANTERN, lt.hue, lt.coreHue, 1, 1, 900 + i * 23, elapsed, pulse, bitFlip
+            );
+          }
+
+          // Jejak bara emas halus di bawah lampion terbang
+          for (let k = 1; k <= 3; k++) {
+            const sway = Math.sin(elapsed * 2.8 + lt.phase + k * 0.7) * 0.12 * k;
+            if (projectPoint(lx + sway, ly - 0.65 * sc - k * 0.30, lz, dynProj)) {
+              const px = dynProj[0] | 0;
+              const py = dynProj[1] | 0;
+              const pz = dynProj[2];
+              if (px >= 0 && px < cols && py >= 0 && py < rows) {
+                const idx = py * cols + px;
+                if (pz < zBuf[idx]) {
+                  zBuf[idx] = pz;
+                  charBuf[idx] = (k === 1) ? GLYPH_STAR : (k === 2 ? GLYPH_COLON : GLYPH_DOT);
+                  shadeBuf[idx] = packShade(lt.coreHue, Math.max(1, 5 - k));
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Helper menggambar kotak 3D dinamis ke Z-buffer (untuk Feri & Mobil)
+      function rasterizeDynamicBox(cx, y0, cz, w, h, d, mat, baseHue, accHue, seed, elapsed, pulse, bitFlip) {
+        const hw = w * 0.5, hd = d * 0.5;
+        const y1 = y0 + h;
+        const b0x = cx - hw, b1x = cx + hw;
+        const fz = cz - hd, bz = cz + hd;
+
+        // Depan (-Z)
+        rasterizeTriangle3D(b0x, y0, fz, b0x, y1, fz, b1x, y1, fz, 0, 0, -1, 0, 0, 0, 1, 1, 1, mat, baseHue, accHue, 4, 2, seed, elapsed, pulse, bitFlip);
+        rasterizeTriangle3D(b0x, y0, fz, b1x, y1, fz, b1x, y0, fz, 0, 0, -1, 0, 0, 1, 1, 1, 0, mat, baseHue, accHue, 4, 2, seed, elapsed, pulse, bitFlip);
+        // Kanan (+X)
+        rasterizeTriangle3D(b1x, y0, fz, b1x, y1, fz, b1x, y1, bz, 1, 0, 0, 0, 0, 0, 1, 1, 1, mat, baseHue, accHue, 2, 2, seed + 1, elapsed, pulse, bitFlip);
+        rasterizeTriangle3D(b1x, y0, fz, b1x, y1, bz, b1x, y0, bz, 1, 0, 0, 0, 0, 1, 1, 1, 0, mat, baseHue, accHue, 2, 2, seed + 1, elapsed, pulse, bitFlip);
+        // Kiri (-X)
+        rasterizeTriangle3D(b0x, y0, bz, b0x, y1, bz, b0x, y1, fz, -1, 0, 0, 0, 0, 0, 1, 1, 1, mat, baseHue, accHue, 2, 2, seed + 2, elapsed, pulse, bitFlip);
+        rasterizeTriangle3D(b0x, y0, bz, b0x, y1, fz, b0x, y0, fz, -1, 0, 0, 0, 0, 1, 1, 1, 0, mat, baseHue, accHue, 2, 2, seed + 2, elapsed, pulse, bitFlip);
+        // Atap (+Y)
+        rasterizeTriangle3D(b0x, y1, fz, b0x, y1, bz, b1x, y1, bz, 0, 1, 0, 0, 0, 0, 1, 1, 1, mat, baseHue, accHue, 3, 2, seed + 3, elapsed, pulse, bitFlip);
+        rasterizeTriangle3D(b0x, y1, fz, b1x, y1, bz, b1x, y1, fz, 0, 1, 0, 0, 0, 1, 1, 1, 0, mat, baseHue, accHue, 3, 2, seed + 3, elapsed, pulse, bitFlip);
+      }
+
+      // Render 2 Kapal Feri kecil pelabuhan + lampu kuning hangat + riak biner buritan
+      function renderFerries(elapsed, pulse, bitFlip) {
+        for (let i = 0; i < ferries.length; i++) {
+          const f = ferries[i];
+          const progress = (elapsed * f.speed + f.phase) % 1.0;
+          const fx = f.x0 + f.dir * (progress * f.xSpan);
+          const bob = Math.sin(elapsed * 2.2 + i * 2.1) * 0.08;
+
+          // Lambung utama feri (solid cyan-teal 0/1) & dek kabin kuning hangat menyala
+          rasterizeDynamicBox(fx, 0.08 + bob, f.z, f.length, f.height * 0.42, f.width, MAT_FERRY, HUE_CYAN, HUE_YELLOW, f.seed, elapsed, pulse, bitFlip);
+          rasterizeDynamicBox(fx, 0.08 + f.height * 0.42 + bob, f.z, f.length * 0.78, f.height * 0.58, f.width * 0.88, MAT_FERRY, HUE_YELLOW, HUE_WHITE, f.seed + 10, elapsed, pulse, bitFlip);
+
+          // Lampu tiang atas '*' putih terang, lampu haluan putih-kuning, & lampu buritan merah
+          if (projectPoint(fx, f.height + 0.55 + bob, f.z, dynProj)) {
+            const px = dynProj[0] | 0;
+            const py = dynProj[1] | 0;
+            const pz = dynProj[2];
+            if (px >= 0 && px < cols && py >= 0 && py < rows) {
+              const idx = py * cols + px;
+              if (pz <= zBuf[idx] + 0.5) {
+                zBuf[idx] = pz;
+                charBuf[idx] = GLYPH_STAR;
+                shadeBuf[idx] = packShade(HUE_WHITE, 4);
+              }
+            }
+          }
+          if (projectPoint(fx + f.dir * (f.length * 0.52), f.height * 0.55 + bob, f.z, dynProj)) {
+            const px = dynProj[0] | 0;
+            const py = dynProj[1] | 0;
+            const pz = dynProj[2];
+            if (px >= 0 && px < cols && py >= 0 && py < rows) {
+              const idx = py * cols + px;
+              if (pz <= zBuf[idx] + 0.5) {
+                zBuf[idx] = pz;
+                charBuf[idx] = GLYPH_STAR;
+                shadeBuf[idx] = packShade(HUE_YELLOW, 4);
+              }
+            }
+          }
+
+          // Riak air biner buritan yang kontras bersih di atas air gelap tenang
+          for (let k = 0; k < 15; k++) {
+            const wakeX = fx - f.dir * (f.length * 0.50 + k * 0.58);
+            const wakeZ = f.z + Math.sin(elapsed * 4.5 + k * 0.9) * (0.18 + k * 0.04);
+            if (projectPoint(wakeX, 0.02, wakeZ, dynProj)) {
+              const px = dynProj[0] | 0;
+              const py = dynProj[1] | 0;
+              const pz = dynProj[2];
+              if (px >= 0 && px < cols && py >= cam.shoreRow && py < cam.roadStartRow) {
+                const idx = py * cols + px;
+                if (pz < zBuf[idx]) {
+                  zBuf[idx] = Math.min(pz, 1.5);
+                  const lv = k < 5 ? 3 : (k < 10 ? 2 : 1);
+                  charBuf[idx] = (k < 7) ? (GLYPH_ZERO + ((k + bitFlip + i) & 1)) : (k < 11 ? GLYPH_SEMI : GLYPH_COLON);
+                  shadeBuf[idx] = packShade(k < 5 ? HUE_YELLOW : HUE_CYAN, lv);
+                }
+              }
+            }
+          }
+
+          // Pantulan kolom lampu kuning hangat redup lembut tepat di bawah lambung feri
+          for (let rx = -3; rx <= 3; rx++) {
+            if (projectPoint(fx + rx * 0.85, 0.0, f.z, dynProj)) {
+              const baseX = dynProj[0] | 0;
+              const baseY = dynProj[1] | 0;
+              const baseZ = dynProj[2];
+              for (let ry = 1; ry <= 3; ry++) {
+                const py = baseY + ry;
+                if (py >= cam.roadStartRow || py >= rows) break;
+                const shift = Math.round(Math.sin(elapsed * 4.5 + ry * 1.3 + rx) * 0.7);
+                const px = clamp(baseX + shift, 0, cols - 1);
+                const idx = py * cols + px;
+                if (baseZ <= zBuf[idx]) {
+                  zBuf[idx] = Math.min(zBuf[idx], 1.5);
+                  charBuf[idx] = (ry === 1) ? GLYPH_SEMI : GLYPH_COLON;
+                  shadeBuf[idx] = packShade(HUE_GOLD, Math.max(0, 3 - ry));
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Posisi layar mobil untuk menggambar refleksi aspal basah merah & cyan secara presisi
+      const carScreenLights = [];
+
+      function renderRoadCars(elapsed, pulse, bitFlip) {
+        carScreenLights.length = 0;
+
+        for (let i = 0; i < cars.length; i++) {
+          const c = cars[i];
+          const span = 56;
+          let cx = ((c.xOffset + elapsed * c.speed * c.dir + span * 0.5) % span + span) % span - span * 0.5;
+
+          // Bodi mobil solid (0/1) & kabin atas solid kontras di atas jalan raya gelap
+          rasterizeDynamicBox(cx, 0.08, c.z, c.length, c.height * 0.56, c.width, MAT_CAR, c.bodyHue, HUE_ICE, c.seed, elapsed, pulse, bitFlip);
+          rasterizeDynamicBox(cx - c.dir * 0.14, 0.08 + c.height * 0.54, c.z, c.length * 0.58, c.height * 0.46, c.width * 0.84, MAT_CAR, HUE_ICE, HUE_WHITE, c.seed + 5, elapsed, pulse, bitFlip);
+
+          // Lampu depan PUTIH TERANG (super kontras) & lampu belakang MERAH MENYALA (super kontras)
+          const frontX = cx + c.dir * (c.length * 0.54);
+          const rearX  = cx - c.dir * (c.length * 0.54);
+
+          if (projectPoint(frontX, 0.42, c.z, dynProj)) {
+            const px = dynProj[0] | 0;
+            const py = dynProj[1] | 0;
+            const pz = dynProj[2];
+            if (px >= 2 && px < cols - 2 && py >= 1 && py < rows - 1) {
+              // Klaster lampu depan putih terang (2x2)
+              const setHead = (gx, gy, gl, hue) => {
+                const ii = gy * cols + gx;
+                if (pz <= zBuf[ii] + 0.8) {
+                  zBuf[ii] = Math.min(zBuf[ii], pz);
+                  charBuf[ii] = gl;
+                  shadeBuf[ii] = packShade(hue, 4);
+                }
+              };
+              setHead(px, py, GLYPH_STAR, HUE_WHITE);
+              setHead(px + c.dir, py, GLYPH_ONE, HUE_WHITE);
+              setHead(px + c.dir * 2, py, GLYPH_ZERO, HUE_ICE);
+              setHead(px, py - 1, GLYPH_ONE, HUE_WHITE);
+              carScreenLights.push({ px, py, hue: HUE_CYAN, coreHue: HUE_WHITE, dir: c.dir, isHead: true });
+            }
+          }
+
+          if (projectPoint(rearX, 0.44, c.z, dynProj)) {
+            const px = dynProj[0] | 0;
+            const py = dynProj[1] | 0;
+            const pz = dynProj[2];
+            if (px >= 2 && px < cols - 2 && py >= 1 && py < rows - 1) {
+              // Klaster lampu belakang merah menyala (2x2)
+              const setTail = (gx, gy, gl) => {
+                const ii = gy * cols + gx;
+                if (pz <= zBuf[ii] + 0.8) {
+                  zBuf[ii] = Math.min(zBuf[ii], pz);
+                  charBuf[ii] = gl;
+                  shadeBuf[ii] = packShade(HUE_CRIMSON, 4);
+                }
+              };
+              setTail(px, py, GLYPH_STAR);
+              setTail(px - c.dir, py, GLYPH_ZERO);
+              setTail(px, py - 1, GLYPH_ONE);
+              setTail(px - c.dir, py - 1, GLYPH_ZERO);
+              carScreenLights.push({ px, py, hue: HUE_CRIMSON, coreHue: HUE_CRIMSON, dir: c.dir, isHead: false });
+            }
+          }
+        }
+      }
+
+      function renderBeacons(elapsed, pulse) {
+        for (let i = 0; i < beacons.length; i++) {
+          const b = beacons[i];
+          const blink = 0.55 + 0.45 * Math.sin(elapsed * 3.4 + b.phase) + pulse * 0.5;
+          if (blink < 0.58) continue;
+          if (!projectPoint(b.x, b.y, b.z, dynProj)) continue;
+          const px = dynProj[0] | 0;
+          const py = dynProj[1] | 0;
+          const pz = dynProj[2];
+          if (px < 1 || px >= cols - 1 || py < 1 || py >= rows - 1) continue;
+          const idx = py * cols + px;
+          if (pz <= zBuf[idx] + 0.5) {
+            zBuf[idx] = pz;
+            charBuf[idx] = (blink > 0.92) ? GLYPH_STAR : GLYPH_ONE;
+            shadeBuf[idx] = packShade(b.hue, 4);
+          }
+        }
+      }
+
+      // =========================================================================
+      // 12. PANTULAN AIR PELABUHAN (~ - : 0 1) + JALAN RAYA, TROTOAR, MARKA & LAMPU JALAN
+      // =========================================================================
+      function renderHarborAndWetRoad(elapsed, pulse, bitFlip) {
+        const shore = cam.shoreRow;
+        const roadStart = cam.roadStartRow;
+        const lowerCurb = cam.lowerCurbRow;
+        const waterRows = Math.max(1, roadStart - shore);
+
+        // 1) Garis tepi dermaga / cakrawala air jelas (~38%-52% kecerahan bodi kapal)
+        for (let x = 0; x < cols; x++) {
+          const idx = shore * cols + x;
+          if (charBuf[idx] === 0) {
+            const bollard = (x % 16 === 0);
+            charBuf[idx] = bollard ? GLYPH_COLON : ((x & 1) === 0 ? GLYPH_CURB : GLYPH_DASH);
+            shadeBuf[idx] = packShade(bollard ? HUE_GOLD : HUE_CYAN, bollard ? 2 : 1);
+          }
+        }
+
+        // 2) Zona Air Victoria Harbour: riak ombak horizontal (~, -, :, 0, 1) biru/cyan redup + pantulan gedung lembut (~35-40%)
+        for (let py = shore + 1; py < roadStart; py++) {
+          const dy = py - shore;
+          const vNorm = dy / waterRows;
+          const rowOff = py * cols;
+
+          const srcRowRaw = shore - Math.floor(dy * 1.48);
+          const waveFreq = 0.24 + vNorm * 0.30;
+          const waveAmp = 0.7 + vNorm * 2.5;
+          const waveShift = Math.sin(dy * 0.56 - elapsed * 3.2) * waveAmp
+                          + Math.cos(dy * 1.02 + elapsed * 1.9) * (waveAmp * 0.35);
+
+          for (let px = 0; px < cols; px++) {
+            const idx = rowOff + px;
+            // Jangan pernah timpa kapal feri, riak buritan, lampion, atau objek 3D lain di Z-buffer
+            if (charBuf[idx] !== 0) continue;
+
+            // Pola ombak horizontal mengalir lembut di seluruh permukaan air
+            const ripple = Math.sin(px * waveFreq + dy * 0.78 - elapsed * 3.6)
+                         + 0.55 * Math.cos(px * (waveFreq * 0.52) - dy * 1.15 + elapsed * 2.4);
+            const crest = smoothstep(0.45, 1.38, ripple);
+
+            // Sampel pantulan vertikal gedung di atas cakrawala air
+            let srcShade = -1;
+            const sx = clamp(Math.round(px + waveShift + ripple * 0.75), 0, cols - 1);
+            if (srcRowRaw >= 0 && srcRowRaw < shore) {
+              const sIdx = srcRowRaw * cols + sx;
+              if (charBuf[sIdx] > 0) {
+                srcShade = shadeBuf[sIdx];
+              } else if (srcRowRaw > 2) {
+                const sIdx2 = (srcRowRaw - 2) * cols + sx;
+                if (charBuf[sIdx2] > 0) srcShade = shadeBuf[sIdx2];
+              }
+            }
+
+            if (srcShade >= 0) {
+              const srcHue = (srcShade / SHADE_LEVELS) | 0;
+              const srcLv = srcShade - srcHue * SHADE_LEVELS;
+              // Pantulan gedung ~35-40% dari bodi feri (level 1, puncak ombak terang level 2)
+              const reflLv = (srcLv >= 3 && crest > 0.58) ? 2 : 1;
+              if (crest > 0.72) {
+                charBuf[idx] = ((px + py + bitFlip) & 1) === 0 ? GLYPH_ZERO : GLYPH_ONE;
+              } else if (crest > 0.35) {
+                charBuf[idx] = GLYPH_WAVE; // '~'
+              } else {
+                charBuf[idx] = ((px + dy) & 1) === 0 ? GLYPH_DASH : GLYPH_COLON;
+              }
+              shadeBuf[idx] = packShade(srcHue, reflLv);
+            } else {
+              // Permukaan air biru/cyan redup dengan riak ombak horizontal jelas (~, -, :, 0, 1)
+              const band = Math.sin(px * 0.34 - elapsed * 2.8 + dy * 1.7);
+              if (crest > 0.78) {
+                charBuf[idx] = ((px + bitFlip) & 1) === 0 ? GLYPH_ZERO : GLYPH_ONE;
+                shadeBuf[idx] = packShade(HUE_CYAN, 1);
+              } else if (crest > 0.25 || band > 0.30) {
+                charBuf[idx] = (band > 0.15) ? GLYPH_WAVE : GLYPH_DASH;
+                shadeBuf[idx] = packShade(band > 0.35 ? HUE_TEAL : HUE_SKYBLUE, 1);
+              } else if (((px + py) & 1) === 0) {
+                charBuf[idx] = GLYPH_COLON;
+                shadeBuf[idx] = packShade(HUE_NAVY, 1);
+              } else {
+                charBuf[idx] = GLYPH_DASH;
+                shadeBuf[idx] = packShade(HUE_NAVY, 0);
+              }
+            }
+          }
+        }
+
+        // 3) Pembatas Trotoar / Guardrail Atas Jalan Raya (garis '=' / '-' jelas memisahkan air & jalan)
+        if (roadStart < rows) {
+          for (let x = 0; x < cols; x++) {
+            const idx = roadStart * cols + x;
+            if (charBuf[idx] === 0) {
+              const post = (x % 14 === 0);
+              charBuf[idx] = post ? GLYPH_COLON : GLYPH_CURB;
+              shadeBuf[idx] = packShade(post ? HUE_GOLD : HUE_ASPHALT, post ? 2 : 1);
+            }
+          }
+        }
+
+        // 4) Pembatas Trotoar Bawah Jalan Raya (garis '=' rapi di atas area lirik)
+        if (lowerCurb > roadStart + 2 && lowerCurb < rows) {
+          for (let x = 0; x < cols; x++) {
+            const idx = lowerCurb * cols + x;
+            if (charBuf[idx] === 0) {
+              charBuf[idx] = (x % 16 === 0) ? GLYPH_COLON : GLYPH_CURB;
+              shadeBuf[idx] = packShade(HUE_ASPHALT, 1);
+            }
+          }
+        }
+
+        // 5) Permukaan Jalan Raya Aspal Basah + Marka Jalan Putus-Putus Kuning/Putih Redup di Tengah Jalur
+        const roadBottom = Math.min(rows, lowerCurb);
+        const roadRows = Math.max(1, roadBottom - roadStart);
+        const midLaneRow = roadStart + Math.floor(roadRows * 0.50);
+
+        for (let py = roadStart + 1; py < roadBottom; py++) {
+          const rowOff = py * cols;
+          const isLaneDivider = (py === midLaneRow);
+
+          for (let px = 0; px < cols; px++) {
+            const idx = rowOff + px;
+            // Jangan timpa bodi mobil 3D solid yang sudah masuk Z-buffer
+            if (charBuf[idx] !== 0) continue;
+
+            // Marka jalan putus-putus kuning/putih redup (~38%-52% kecerahan bodi mobil) di tengah jalur
+            if (isLaneDivider) {
+              const dashPos = (px + Math.floor(elapsed * 3)) % 12;
+              if (dashPos < 6) {
+                charBuf[idx] = (dashPos === 0 || dashPos === 5) ? GLYPH_DASH : GLYPH_CURB;
+                shadeBuf[idx] = packShade((px % 24 < 12) ? HUE_GOLD : HUE_WHITE, 2);
+                continue;
+              }
+            }
+
+            // Tekstur permukaan aspal basah yang terbaca jelas tapi tetap lebih gelap dari mobil (~35-40%)
+            const grain = hash2D(px * 3, py * 5);
+            if (grain > 0.54) {
+              charBuf[idx] = (grain > 0.78) ? GLYPH_DASH : GLYPH_DOT;
+              shadeBuf[idx] = packShade(HUE_ASPHALT, grain > 0.76 ? 1 : 0);
+            } else if (((px + py * 3) & 3) === 0) {
+              charBuf[idx] = GLYPH_COMMA;
+              shadeBuf[idx] = packShade(HUE_ASPHALT, 0);
+            }
+          }
+        }
+
+        // 6) Tiang Lampu Jalan Kecil di tepi atas jalan + pantulan cahaya hangat tipis di permukaan aspal
+        for (let i = 0; i < streetLamps.length; i++) {
+          const sl = streetLamps[i];
+          if (!projectPoint(sl.x, 0, sl.z, dynProj)) continue;
+          const basePx = dynProj[0] | 0;
+          const basePy = dynProj[1] | 0;
+          const lampZ  = dynProj[2];
+          if (basePx < 1 || basePx >= cols - 1) continue;
+
+          // Puncak lampu jalan
+          let topPy = Math.max(0, basePy - 3);
+          if (projectPoint(sl.x, sl.height, sl.z, dynProj)) {
+            topPy = clamp(dynProj[1] | 0, 0, Math.max(0, basePy - 2));
+          }
+
+          // Batang tiang vertikal '|' redup (tidak menimpa mobil atau feri di depannya)
+          for (let py = topPy + 1; py <= basePy && py < rows; py++) {
+            const idx = py * cols + basePx;
+            if (lampZ < zBuf[idx]) {
+              zBuf[idx] = lampZ;
+              charBuf[idx] = GLYPH_PIPE;
+              shadeBuf[idx] = packShade(HUE_ASPHALT, 2);
+            }
+          }
+
+          // Kepala lampu jalan hangat (level 2-3, lebih redup dari lampu mobil level 4)
+          if (topPy >= 0 && topPy < rows) {
+            const topIdx = topPy * cols + basePx;
+            if (lampZ <= zBuf[topIdx]) {
+              zBuf[topIdx] = lampZ;
+              charBuf[topIdx] = GLYPH_STAR;
+              shadeBuf[topIdx] = packShade(HUE_GOLD, 2);
+            }
+          }
+
+          // Pendar cahaya lampu jalan yang memantul tipis di atas aspal basah (~35% kecerahan)
+          for (let ry = 1; ry <= 4; ry++) {
+            const py = roadStart + ry;
+            if (py >= roadBottom) break;
+            const halfSpan = Math.max(1, 4 - ry);
+            for (let rx = -halfSpan; rx <= halfSpan; rx++) {
+              const px = basePx + rx;
+              if (px < 0 || px >= cols) continue;
+              const idx = py * cols + px;
+              if (zBuf[idx] < 24.0) continue; // jangan timpa mobil 3D!
+              if (py === midLaneRow && charBuf[idx] === GLYPH_CURB) continue; // pertahankan marka jalan
+              const dist = Math.abs(rx) / (halfSpan + 0.5);
+              if (dist < 0.72 && ((px + ry) & 1) === 0) {
+                charBuf[idx] = (ry <= 2 && Math.abs(rx) <= 1) ? GLYPH_COLON : GLYPH_DOT;
+                shadeBuf[idx] = packShade(HUE_GOLD, ry <= 2 ? 1 : 0);
+              }
+            }
+          }
+        }
+
+        // 7) Refleksi Aspal Basah terarah dari lampu depan (putih-cyan) & belakang (merah) tiap mobil (~35-45% kecerahan)
+        for (let i = 0; i < carScreenLights.length; i++) {
+          const lt = carScreenLights[i];
+          const streakW = lt.isHead ? 9 : 7;
+          const streakH = Math.min(6, roadBottom - lt.py);
+
+          for (let ry = 1; ry < streakH; ry++) {
+            const py = lt.py + ry;
+            if (py <= roadStart || py >= roadBottom) continue;
+            const fade = 1 - (ry / streakH) * 0.82;
+
+            for (let rx = -2; rx <= streakW; rx++) {
+              const px = lt.px + rx * (lt.isHead ? lt.dir : -lt.dir);
+              if (px < 0 || px >= cols) continue;
+              const distNorm = Math.abs(rx) / (streakW + 1);
+              const sheen = fade * (1 - distNorm * 0.74);
+              if (sheen < 0.22) continue;
+
+              const idx = py * cols + px;
+              if (zBuf[idx] < 24.0) continue;
+
+              const lv = sheen > 0.56 ? 2 : 1;
+              charBuf[idx] = (lv === 2) ? GLYPH_SEMI : GLYPH_COLON;
+              shadeBuf[idx] = packShade(lt.hue, lv);
+            }
+          }
+        }
+      }
+
+      // =========================================================================
+      // 13. HUJAN PARTIKEL BINER 3D MIRING + BEAT GLOW KABUT LANGIT
+      // =========================================================================
+      const rainProjHead = [0, 0, 0];
+
+      function updateAndRenderSkyAndRain(dt, elapsed, pulse, bitFlip) {
+        const windX = -5.8 - audioEnergy.bass * 3.6;
+        const speedMult = 1 + audioEnergy.high * 0.42 + pulse * 0.32;
+
+        // Partikel bintang & kabut langit yang ikut berpendar lembut saat bass/beat naik
+        const skyLvBoost = audioEnergy.skyGlow > 0.56 ? 2 : (audioEnergy.skyGlow > 0.34 ? 1 : 0);
+        for (let i = 0; i < skyDust.length; i++) {
+          const s = skyDust[i];
+          const px = Math.floor(s.fx * cols);
+          const py = Math.floor(s.fy * rows);
+          if (px < 0 || px >= cols || py < 0 || py >= rows) continue;
+          const idx = py * cols + px;
+          if (charBuf[idx] !== 0) continue;
+          const tw = 0.5 + 0.5 * Math.sin(elapsed * s.speed + s.phase);
+          const lv = Math.min(4, (tw > 0.68 ? 2 : 1) + skyLvBoost);
+          charBuf[idx] = s.glyph;
+          shadeBuf[idx] = packShade(s.hue, lv);
+        }
+
+        // Hujan partikel biner 3D jatuh miring (tested terhadap Z-buffer!)
+        for (let i = 0; i < rainDrops.length; i++) {
+          const d = rainDrops[i];
+          d.y -= d.speed * speedMult * dt;
+          d.x += windX * dt;
+
+          if (d.y < 0.05) {
+            d.y = 28 + rand() * 7;
+            d.x = (rand() - 0.5) * 86 + 7;
+            d.z = (i < Math.floor(RAIN_COUNT * 0.36)) ? (-17 + rand() * 14) : (-3 + rand() * 24);
+          }
+          if (d.x < -46) d.x += 92;
+
+          if (!projectPoint(d.x, d.y, d.z, rainProjHead)) continue;
+          const hx = rainProjHead[0] | 0;
+          const hy = rainProjHead[1] | 0;
+          const hz = rainProjHead[2];
+
+          const depthFade = clamp(1.20 - hz * 0.024, 0.25, 1.0);
+          const energy = d.bright * depthFade * (0.85 + audioEnergy.high * 0.45 + pulse * 0.35);
+
+          for (let k = 0; k < d.len; k++) {
+            const px = hx + Math.round(k * 0.56);
+            const py = hy - k;
+            if (px < 0 || px >= cols || py < 0 || py >= rows) continue;
+            const idx = py * cols + px;
+            if (hz < zBuf[idx]) {
+              const inLowerHalf = py >= cam.shoreRow;
+              // Redupkan hujan di setengah bawah layar (~50%) agar tidak mengganggu kontras feri & mobil
+              if (inLowerHalf && (k > 0 || (i & 1) === 1)) continue;
+              const tailLum = energy * (1 - k * 0.28) * (inLowerHalf ? 0.45 : 1.0);
+              const lv = inLowerHalf
+                ? Math.min(1, Math.max(0, Math.floor(tailLum * 2.2)))
+                : Math.min(4, Math.max(0, Math.floor(tailLum * 4.5)));
+              zBuf[idx] = hz;
+              charBuf[idx] = inLowerHalf
+                ? GLYPH_DOT
+                : ((k === 0) ? (GLYPH_ZERO + ((d.bit + bitFlip + i) & 1)) : (k === 1 ? GLYPH_COLON : GLYPH_DOT));
+              shadeBuf[idx] = packShade(d.hue, lv);
+            }
+          }
+        }
+      }
+
+      // =========================================================================
+      // 14. LIRIK SINKRON PARTIKEL BINER PUTIH BERCAHAYA (ZERO shadowBlur!)
+      // =========================================================================
+      const lyricParticles = [];
+      let activeLyricIndex = -1;
+      let dissolvedLineIndex = -1;
+
+      function resetLyricsOnLoop() {
+        activeLyricIndex = -1;
+        dissolvedLineIndex = -1;
+        lyricParticles.length = 0;
+      }
+
+      function spawnDissolveDust(text, centerX, baseY, charStep, lyricFontSize) {
+        const startX = centerX - ((text.length - 1) * charStep) * 0.5;
+        const perChar = isMobile ? 2 : 3;
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i];
+          if (ch === " ") continue;
+          const cx = startX + i * charStep;
+          for (let p = 0; p < perChar; p++) {
+            const angle = -Math.PI * 0.65 + (Math.random() - 0.5) * 1.1;
+            const speed = 18 + Math.random() * 44;
+            lyricParticles.push({
+              x: cx + (Math.random() - 0.5) * charStep * 0.6,
+              y: baseY + (Math.random() - 0.5) * lyricFontSize * 0.45,
+              vx: Math.cos(angle) * speed - 14 - Math.random() * 16,
+              vy: Math.sin(angle) * speed - 10,
+              life: 0,
+              maxLife: 0.34 + Math.random() * 0.28, // larut bersih tepat sebelum baris berikutnya masuk
+              size: Math.max(9, lyricFontSize * (0.58 + Math.random() * 0.28)),
+              glyph: BINARY_DUST_GLYPHS[(Math.random() * BINARY_DUST_GLYPHS.length) | 0],
+              cyanTint: Math.random() < 0.34
+            });
+          }
+        }
+      }
+
+      function renderLyrics(elapsed, dt, pulse) {
+        // Pastikan lirik HANYA aktif saat elapsed >= item.time (tidak ada pre-fade / muncul lebih awal)
+        let idx = -1;
+        for (let i = LYRICS.length - 1; i >= 0; i--) {
+          if (elapsed >= LYRICS[i].time) {
+            idx = i;
+            break;
+          }
+        }
+
+        // Sesuaikan ukuran font dinamis terhadap baris terpanjang (56 karakter pada baris ke-6)
+        const activeLen = idx >= 0 ? Math.max(46, LYRICS[idx].text.length + 2) : 58;
+        const maxFitFont = Math.floor((viewW * 0.90) / (activeLen * 0.64));
+        const lyricFontSize = clamp(Math.min(Math.round(Math.min(viewW * 0.022, viewH * 0.042)), maxFitFont), 11, 26);
+        const charStep = lyricFontSize * 0.64;
+        const centerX = viewW * 0.5;
+        const baseY = viewH * 0.942;
+
+        if (idx !== activeLyricIndex) {
+          if (activeLyricIndex >= 0 && dissolvedLineIndex !== activeLyricIndex) {
+            spawnDissolveDust(LYRICS[activeLyricIndex].text, centerX, baseY, charStep, lyricFontSize);
+          }
+          activeLyricIndex = idx;
+          dissolvedLineIndex = -1;
+        }
+
+        if (idx >= 0 || lyricParticles.length > 0) {
+          const vg = ctx.createRadialGradient(
+            centerX, baseY, lyricFontSize * 0.5,
+            centerX, baseY, Math.min(viewW * 0.48, 560)
+          );
+          vg.addColorStop(0, "rgba(0, 0, 0, 0.84)");
+          vg.addColorStop(0.62, "rgba(0, 0, 0, 0.44)");
+          vg.addColorStop(1, "rgba(0, 0, 0, 0)");
+          ctx.fillStyle = vg;
+          ctx.fillRect(0, baseY - lyricFontSize * 2.2, viewW, lyricFontSize * 4.4);
+        }
+
+        // Gambar lirik tepat pada elapsed >= line.time dan larut habis sebelum baris berikutnya
+        if (idx >= 0) {
+          const line = LYRICS[idx];
+          const nextTime = (idx + 1 < LYRICS.length) ? LYRICS[idx + 1].time : LOOP_DUR;
+          const lineAge = elapsed - line.time; // dijamin >= 0
+          const lineDur = Math.max(0.8, nextTime - line.time);
+          const timeLeft = nextTime - elapsed;
+
+          const enterDur = Math.min(0.38, lineDur * 0.14);
+          const exitGap  = 0.14; // jeda bersih 140ms sebelum baris berikutnya masuk
+          const exitDur  = Math.min(0.58, Math.max(0.24, lineDur * 0.22));
+          const effLeft  = timeLeft - exitGap;
+
+          if (effLeft <= exitDur * 0.85 && dissolvedLineIndex !== idx) {
+            dissolvedLineIndex = idx;
+            spawnDissolveDust(line.text, centerX, baseY, charStep, lyricFontSize);
+          }
+
+          if (lineAge >= 0 && effLeft > 0) {
+            const text = line.text;
+            const n = text.length;
+            const startX = centerX - ((n - 1) * charStep) * 0.5;
+
+            ctx.font = `600 ${lyricFontSize}px "Cascadia Mono", "SF Mono", "Consolas", "Menlo", "Courier New", monospace`;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+
+            const haloAlpha = 0.24 + pulse * 0.20;
+
+            for (let i = 0; i < n; i++) {
+              const ch = text[i];
+              if (ch === " ") continue;
+
+              const frac = n > 1 ? i / (n - 1) : 0.5;
+              const charEnter = clamp((lineAge - frac * enterDur * 0.45) / Math.max(0.08, enterDur * 0.55), 0, 1);
+              const charExit = effLeft < exitDur
+                ? clamp((effLeft - (1 - frac) * exitDur * 0.35) / Math.max(0.08, exitDur * 0.65), 0, 1)
+                : 1;
+
+              const alpha = smoothstep(0, 1, charEnter) * smoothstep(0, 1, charExit);
+              if (alpha <= 0.01) continue;
+
+              let renderChar = ch;
+              let ox = 0;
+              let oy = 0;
+
+              if (charEnter < 0.72) {
+                const scrambleSeed = (Math.floor(elapsed * 28) + i * 17) % BINARY_DUST_GLYPHS.length;
+                renderChar = BINARY_DUST_GLYPHS[scrambleSeed];
+                const drift = (1 - charEnter) * 10;
+                ox = (hash2D(i, 11) - 0.5) * drift * 1.3;
+                oy = (1 - charEnter) * 6;
+              } else if (charExit < 0.72) {
+                const scrambleSeed = (Math.floor(elapsed * 26) + i * 23) % BINARY_DUST_GLYPHS.length;
+                renderChar = BINARY_DUST_GLYPHS[scrambleSeed];
+                const drift = (1 - charExit) * 14;
+                ox = -drift * (0.45 + hash2D(i, 31) * 0.7);
+                oy = -drift * (0.35 + hash2D(i, 47) * 0.8);
+              }
+
+              if (charEnter >= 0.95 && charExit >= 0.95 && lyricParticles.length < 70 && Math.random() < dt * (0.28 + pulse * 0.9)) {
+                lyricParticles.push({
+                  x: startX + i * charStep,
+                  y: baseY - lyricFontSize * 0.14,
+                  vx: -10 - Math.random() * 14,
+                  vy: -12 - Math.random() * 14,
+                  life: 0,
+                  maxLife: 0.48 + Math.random() * 0.32,
+                  size: Math.max(8, lyricFontSize * 0.55),
+                  glyph: (Math.random() < 0.5) ? "0" : "1",
+                  cyanTint: Math.random() < 0.45
+                });
+              }
+
+              const cx = startX + i * charStep + ox;
+              const cy = baseY + oy;
+
+              // Pass 1: Soft optical halo cyan-putih (tanpa shadowBlur)
+              ctx.fillStyle = `rgba(175, 240, 255, ${(alpha * haloAlpha).toFixed(3)})`;
+              ctx.fillText(renderChar, cx - 1.2, cy);
+              ctx.fillText(renderChar, cx + 1.2, cy);
+
+              // Pass 2: Inti huruf putih tajam
+              ctx.fillStyle = (renderChar !== ch)
+                ? `rgba(214, 246, 255, ${(alpha * 0.92).toFixed(3)})`
+                : `rgba(255, 255, 255, ${(alpha * 0.98).toFixed(3)})`;
+              ctx.fillText(renderChar, cx, cy);
+            }
+          }
+        }
+
+        // Update & render debu partikel biner putih bercahaya (tanpa shadowBlur)
+        if (lyricParticles.length > 0) {
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          const dustSize = Math.max(9, Math.round(lyricFontSize * 0.68));
+          ctx.font = `600 ${dustSize}px "Cascadia Mono", "SF Mono", "Consolas", "Menlo", "Courier New", monospace`;
+
+          for (let i = lyricParticles.length - 1; i >= 0; i--) {
+            const p = lyricParticles[i];
+            p.life += dt;
+            if (p.life >= p.maxLife) {
+              lyricParticles.splice(i, 1);
+              continue;
+            }
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.vx *= Math.exp(-dt * 1.2);
+            p.vy -= 8 * dt;
+
+            const progress = p.life / p.maxLife;
+            const alpha = (1 - progress) * (1 - progress) * 0.9;
+            if (Math.random() < dt * 7) {
+              p.glyph = BINARY_DUST_GLYPHS[(Math.random() * BINARY_DUST_GLYPHS.length) | 0];
+            }
+
+            ctx.fillStyle = p.cyanTint
+              ? `rgba(190, 242, 255, ${alpha.toFixed(3)})`
+              : `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+            ctx.fillText(p.glyph, p.x, p.y);
+          }
+        }
+      }
+
+      // =========================================================================
+      // 15. RESIZE STABIL (ANTI RESIZE-LOOP DI HP PORTRAIT) & PRESENTASI GLYPH ATLAS
+      // =========================================================================
+      function resize(force = false) {
+        const winW = window.innerWidth || 1280;
+        const winH = window.innerHeight || 720;
+
+        // Cegah resize-loop akibat jitter 1-6px address bar HP
+        if (!force && Math.abs(winW - rawWinW) < 8 && Math.abs(winH - rawWinH) < 8) {
+          return;
+        }
+        rawWinW = winW;
+        rawWinH = winH;
+
+        isPortraitForced = winW < winH;
+
+        if (isPortraitForced) {
+          viewportEl.classList.remove("landscape-normal");
+          viewportEl.classList.add("portrait-landscape");
+          viewportEl.style.width = winH + "px";
+          viewportEl.style.height = winW + "px";
+          viewW = winH;
+          viewH = winW;
+        } else {
+          viewportEl.classList.remove("portrait-landscape");
+          viewportEl.classList.add("landscape-normal");
+          viewportEl.style.width = winW + "px";
+          viewportEl.style.height = winH + "px";
+          viewW = winW;
+          viewH = winH;
+        }
+
+        // Batasi DPR maksimal 1.5 di perangkat mobile agar tetap lancar 30-60 FPS
+        const rawDpr = window.devicePixelRatio || 1;
+        dpr = isMobile ? Math.min(rawDpr, 1.5) : Math.min(rawDpr, 2);
+
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+
+        // Ukuran sel grid adaptif: ~188-216 kolom di desktop, ~128-148 kolom ringan di mobile
+        if (isMobile) {
+          cols = clamp(Math.round(viewW / 6.1), 124, 148);
+        } else {
+          cols = viewW >= 1000
+            ? clamp(Math.round(viewW / 6.3), 184, 216)
+            : clamp(Math.round(viewW / 5.2), 156, 192);
+        }
+        cellW = viewW / cols;
+        cellH = clamp(cellW * 1.56, isMobile ? 7.6 : 8.2, 13.5);
+        rows = clamp(Math.round(viewH / cellH), isMobile ? 42 : 52, isMobile ? 54 : 82);
+        cellH = viewH / rows;
+
+        totalCells = cols * rows;
+        zBuf = new Float32Array(totalCells);
+        charBuf = new Uint8Array(totalCells);
+        shadeBuf = new Uint8Array(totalCells);
+
+        // Pre-render seluruh glyph & palet ke offscreen GPU Font Atlas
+        rebuildGlyphAtlas();
+
+        // Buffer bloom resolusi sangat ringan
+        const bloomScale = isMobile ? 0.18 : 0.24;
+        bloomCanvas.width = Math.max(120, Math.round(viewW * bloomScale));
+        bloomCanvas.height = Math.max(68, Math.round(viewH * bloomScale));
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, viewW, viewH);
+      }
+
+      let resizeTimer = 0;
+      function scheduleResize() {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => resize(false), 110);
+      }
+
+      window.addEventListener("resize", scheduleResize);
+      window.addEventListener("orientationchange", () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => resize(true), 140);
+      });
+      resize(true);
+
+      function presentGridToCanvas(fadeInAlpha, pulse, elapsed) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+
+        // 1. Latar hitam pekat #000000 + Beat Glow Langit lembut di belakang gedung mengikuti irama bass
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        const skyPower = audioEnergy.skyGlow * fadeInAlpha;
+        if (skyPower > 0.05) {
+          // Beat Glow Langit halus tanpa tepi potong tajam (memudar mulus ke #000000 di puncak dan garis pantai)
+          const horizonY = cam.shoreRow * cellH;
+          const glowGrad = ctx.createLinearGradient(0, 0, 0, horizonY * 1.08);
+          const deepA = (0.03 + skyPower * 0.09).toFixed(3);
+          const midA  = (0.04 + skyPower * 0.13 + pulse * 0.08).toFixed(3);
+          const shiftX = viewW * (0.5 + Math.sin(elapsed * 0.35) * 0.14);
+
+          glowGrad.addColorStop(0.0,  "rgba(0, 0, 0, 0)");
+          glowGrad.addColorStop(0.32, `rgba(18, 10, 44, ${deepA})`);
+          glowGrad.addColorStop(0.72, `rgba(68, 14, 88, ${midA})`);
+          glowGrad.addColorStop(0.92, `rgba(0, 88, 128, ${(0.04 + skyPower * 0.12).toFixed(3)})`);
+          glowGrad.addColorStop(1.0,  "rgba(0, 0, 0, 0)");
+          ctx.fillStyle = glowGrad;
+          ctx.fillRect(0, 0, viewW, horizonY * 1.08);
+
+          // Pendaran radial lembut di balik menara utama mengikuti hentakan bass
+          const radGrad = ctx.createRadialGradient(
+            shiftX, horizonY * 0.56, viewH * 0.04,
+            shiftX, horizonY * 0.56, viewW * 0.44
+          );
+          radGrad.addColorStop(0,   `rgba(0, 195, 245, ${(skyPower * 0.12 + pulse * 0.13).toFixed(3)})`);
+          radGrad.addColorStop(0.5, `rgba(185, 28, 175, ${(skyPower * 0.07 + pulse * 0.07).toFixed(3)})`);
+          radGrad.addColorStop(1,   "rgba(0, 0, 0, 0)");
+          ctx.fillStyle = radGrad;
+          ctx.fillRect(0, 0, viewW, horizonY * 1.08);
+        }
+
+        // 2. Blit seluruh sel 3D dari Pre-Rendered Font Glyph Atlas (ZERO fillText, ZERO shadowBlur!)
+        ctx.globalAlpha = fadeInAlpha;
+        ctx.imageSmoothingEnabled = false;
+
+        for (let py = 0; py < rows; py++) {
+          const rowOff = py * cols;
+          const dy = py * cellH;
+          for (let px = 0; px < cols; px++) {
+            const idx = rowOff + px;
+            const ch = charBuf[idx];
+            if (ch === 0) continue;
+            ctx.drawImage(
+              atlasCanvas,
+              (ch - 1) * atlasCellW, shadeBuf[idx] * atlasCellH, atlasCellW, atlasCellH,
+              px * cellW, dy, cellW, cellH
+            );
+          }
+        }
+
+        // 3. Optical Neon Bloom ringan (1 downsample + 1 composite additive, nol shadowBlur)
+        const bw = bloomCanvas.width;
+        const bh = bloomCanvas.height;
+        bloomCtx.globalCompositeOperation = "source-over";
+        bloomCtx.clearRect(0, 0, bw, bh);
+        bloomCtx.imageSmoothingEnabled = true;
+        bloomCtx.drawImage(canvas, 0, 0, bw, bh);
+
+        ctx.globalCompositeOperation = "lighter";
+        ctx.imageSmoothingEnabled = true;
+        ctx.globalAlpha = clamp(0.38 + pulse * 0.32 + audioEnergy.bass * 0.22, 0.30, 0.84);
+        ctx.drawImage(bloomCanvas, 0, 0, viewW, viewH);
+
+        // Anamorphic glare horizontal halus (hanya desktop agar mobile makin ringan)
+        if (!isMobile) {
+          ctx.globalAlpha = clamp(0.18 + pulse * 0.24 + audioEnergy.mid * 0.14, 0.14, 0.50);
+          ctx.drawImage(bloomCanvas, -viewW * 0.022, 0, viewW * 1.044, viewH);
+        }
+
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = 1;
+      }
+
+      function renderCalibrationTimer(elapsed) {
+        if (!showCalibTimer) return;
+        const label = elapsed.toFixed(2) + "s";
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.font = '600 13px "Cascadia Mono", "SF Mono", "Consolas", "Menlo", "Courier New", monospace';
+        const padX = 8;
+        const w = Math.ceil(ctx.measureText(label).width) + padX * 2;
+        ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
+        ctx.fillRect(12, 12, w, 24);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, 12 + padX, 24);
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 16. MAIN 60 FPS RENDER LOOP
+      // =========================================================================
+      function renderFrame(now) {
+        requestAnimationFrame(renderFrame);
+
+        const dt = clamp((now - lastFrameTime) * 0.001, 0.001, 0.05);
+        lastFrameTime = now;
+
+        enforceLoopWindow();
+
+        // Hitung elapsed ketat dari audio.currentTime - START_SEC agar lirik tidak pernah muncul sebelum waktunya
+        let elapsed = 0;
+        if (audio.readyState >= 1 && audio.currentTime >= START_SEC - 0.05) {
+          elapsed = clamp(audio.currentTime - START_SEC, 0, LOOP_DUR);
+        }
+
+        if (elapsed < prevElapsed - 5.0) {
+          resetLyricsOnLoop();
+        }
+        prevElapsed = elapsed;
+
+        // Waktu visual tetap mulus saat audio baru mulai seek di 100ms pertama
+        const visualTime = (elapsed > 0.001) ? elapsed : Math.min(0.4, (now - startTimestamp) * 0.001);
+
+        updateAudioAnalysis(dt, visualTime);
+        updateCamera(visualTime);
+
+        const pulse = audioEnergy.beat;
+        const bitFlip = Math.floor(visualTime * (6 + audioEnergy.high * 9 + pulse * 7));
+        const fadeInAlpha = smoothstep(0, 0.72, (now - startTimestamp) * 0.001);
+
+        zBuf.fill(1e9);
+        charBuf.fill(0);
+
+        // 1. Render 3D Hong Kong Skyline + Plang Neon Vertikal Flicker + Victoria Peak
+        for (let i = 0; i < staticTris.length; i++) {
+          const t = staticTris[i];
+          rasterizeTriangle3D(
+            t.x0, t.y0, t.z0, t.x1, t.y1, t.z1, t.x2, t.y2, t.z2,
+            t.nx, t.ny, t.nz,
+            t.u0, t.w0, t.u1, t.w1, t.u2, t.w2,
+            t.mat, t.baseHue, t.accHue,
+            t.winCols, t.winRows, t.seed,
+            visualTime, pulse, bitFlip
+          );
+        }
+
+        // 2. Render 15 Lampion Terbang Merah-Emas melayang naik perlahan di antara gedung
+        renderFlyingLanterns(visualTime, pulse, bitFlip);
+
+        // 3. Render 2 Cincin Cahaya Neon 3D Berputar Perlahan
+        const cycle = (visualTime / LOOP_DUR) * Math.PI * 2;
+        const ringScale = 1 + pulse * 0.06 + audioEnergy.subBass * 0.04;
+        renderDynamicRing(
+          outerRingTemplate,
+          -0.4, 13.0 + Math.sin(cycle) * 0.75, 7.6,
+          0.52 + Math.sin(cycle) * 0.26,
+          cycle * 1.0,
+          0.24 + Math.cos(cycle) * 0.16,
+          ringScale, HUE_CYAN, HUE_MAGENTA, 701, visualTime, pulse, bitFlip
+        );
+        renderDynamicRing(
+          innerRingTemplate,
+          -0.4, 13.0 + Math.sin(cycle) * 0.75, 7.6,
+          -0.66 + Math.cos(cycle) * 0.28,
+          -cycle * 2.0,
+          -0.32 + Math.sin(cycle) * 0.20,
+          ringScale * (1 + audioEnergy.mid * 0.04), HUE_GOLD, HUE_CRIMSON, 777, visualTime, pulse, bitFlip
+        );
+
+        // 4. Render 2 Kapal Feri solid kontras di pelabuhan + riak air biner
+        renderFerries(visualTime, pulse, bitFlip);
+
+        // 5. Render 8 Mobil solid kontras di jalan raya aspal basah (lampu depan putih & belakang merah)
+        renderRoadCars(visualTime, pulse, bitFlip);
+
+        // 6. Render Beacon Puncak Menara
+        renderBeacons(visualTime, pulse);
+
+        // 7. Render Pantulan Air Pelabuhan & Aspal Basah redup tenang
+        renderHarborAndWetRoad(visualTime, pulse, bitFlip);
+
+        // 8. Render Hujan Partikel Biner 3D Miring (redup di setengah bawah) & Kabut Langit
+        updateAndRenderSkyAndRain(dt, visualTime, pulse, bitFlip);
+
+        // 9. Presentasi Glyph Atlas + Beat Glow Langit + Bloom Ringan (ZERO shadowBlur)
+        presentGridToCanvas(fadeInAlpha, pulse, visualTime);
+
+        // 10. Render Lirik Sinkron Partikel Biner Putih Bercahaya (tepat pada elapsed >= item.time)
+        renderLyrics(elapsed, dt, pulse);
+
+        // 11. Timer kalibrasi rahasia pojok kiri atas (HANYA tampil jika user menekan tombol 'S')
+        renderCalibrationTimer(elapsed);
+      }
+    })();
+  </script>
+</body>
+</html>
