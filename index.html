@@ -284,18 +284,19 @@
         atlasCanvas.height = TOTAL_SHADES * atlasCellH;
 
         atlasCtx.clearRect(0, 0, atlasCanvas.width, atlasCanvas.height);
-        const pxFont = Math.max(8, Math.round(atlasCellH * 0.94));
-        atlasCtx.font = `700 ${pxFont}px "Cascadia Mono", "SF Mono", "Consolas", "Menlo", "Courier New", monospace`;
+        const pxFont = Math.max(10, Math.round(atlasCellH * 0.98));
+        atlasCtx.font = `900 ${pxFont}px "Cascadia Mono", "SF Mono", "Consolas", "Menlo", "Courier New", monospace`;
         atlasCtx.textAlign = "center";
         atlasCtx.textBaseline = "middle";
 
         const halfW = atlasCellW * 0.5;
         const halfH = atlasCellH * 0.52;
+        const brightnessBoost = 1.20; // Boost kecerahan ~20% agar 200 kolom tetap tajam & terang
 
         for (let h = 0; h < HUE_RGB.length; h++) {
           const base = HUE_RGB[h];
           for (let lv = 0; lv < SHADE_LEVELS; lv++) {
-            const mult = LEVEL_MULT[lv];
+            const mult = LEVEL_MULT[lv] * brightnessBoost;
             const r = Math.min(255, Math.round(base[0] * mult));
             const g = Math.min(255, Math.round(base[1] * mult));
             const b = Math.min(255, Math.round(base[2] * mult));
@@ -303,7 +304,10 @@
 
             const y = (h * SHADE_LEVELS + lv) * atlasCellH + halfH;
             for (let gIdx = 0; gIdx < ATLAS_GLYPHS.length; gIdx++) {
-              atlasCtx.fillText(ATLAS_GLYPHS[gIdx], gIdx * atlasCellW + halfW, y);
+              const x = gIdx * atlasCellW + halfW;
+              atlasCtx.fillText(ATLAS_GLYPHS[gIdx], x, y);
+              // Pertegas goresan bold saat bake atlas (nol beban tambahan saat render)
+              atlasCtx.fillText(ATLAS_GLYPHS[gIdx], x + 0.35, y);
             }
           }
         }
@@ -332,6 +336,7 @@
       let visualRunning = false;
       let startTimestamp = 0;
       let lastFrameTime = 0;
+      let lastRenderTime = 0;
       let prevElapsed = 0;
       let showCalibTimer = false; // Shortcut keyboard rahasia 'S' (default mati/tersembunyi)
 
@@ -363,6 +368,7 @@
           visualRunning = true;
           startTimestamp = performance.now();
           lastFrameTime = startTimestamp;
+          lastRenderTime = 0;
           requestAnimationFrame(renderFrame);
         }
       }
@@ -2302,18 +2308,15 @@
         canvas.width = Math.round(viewW * dpr);
         canvas.height = Math.round(viewH * dpr);
 
-        // Pada mode rotasi/mobile, hitung tinggi grid BERDASARKAN virtualHeight agar muat penuh 46-52 baris vertikal!
+        // Samakan jumlah kolom grid ASCII menjadi 200 kolom di mobile maupun desktop widescreen
         if (isPortraitForced || isMobileCompact) {
-          rows = clamp(Math.round(viewH / 8.0), 46, 52);
-          cellH = viewH / rows;
-          // Hitung lebar sel proporsional terhadap cellH (rasio monospace tajam ~1.48) lalu sesuaikan cols
-          const idealCols = Math.round(viewW / (cellH * 0.68));
-          cols = clamp(idealCols, 110, 154);
+          cols = 200;
           cellW = viewW / cols;
+          // Hitung baris vertikal berbasis virtualHeight dengan rasio monospace tajam (~1.54)
+          rows = clamp(Math.round(viewH / Math.max(6.2, cellW * 1.54)), 48, 66);
+          cellH = viewH / rows;
         } else {
-          cols = viewW >= 1000
-            ? clamp(Math.round(viewW / 6.3), 184, 216)
-            : clamp(Math.round(viewW / 5.2), 156, 192);
+          cols = viewW >= 1000 ? 200 : clamp(Math.round(viewW / 5.2), 160, 200);
           cellW = viewW / cols;
           cellH = clamp(cellW * 1.56, 8.2, 13.5);
           rows = clamp(Math.round(viewH / cellH), 54, 82);
@@ -2402,7 +2405,7 @@
 
         // 2. Blit seluruh sel 3D dari Pre-Rendered Font Glyph Atlas (ZERO fillText, ZERO shadowBlur!)
         ctx.globalAlpha = fadeInAlpha;
-        ctx.imageSmoothingEnabled = false;
+        ctx.imageSmoothingEnabled = isMobileCompact || atlasCellW > Math.ceil(cellW * dpr);
 
         for (let py = 0; py < rows; py++) {
           const rowOff = py * cols;
@@ -2460,15 +2463,23 @@
       }
 
       // =========================================================================
-      // 16. MAIN 60 FPS RENDER LOOP
+      // 16. MAIN RENDER LOOP (60 FPS DESKTOP / 30 FPS SMOOTH DI MOBILE)
       // =========================================================================
+      const MOBILE_FRAME_MS = 31.5; // Target ~30 FPS mulus pada VSync 60/90/120Hz mobile
+
       function renderFrame(now) {
         requestAnimationFrame(renderFrame);
 
-        const dt = clamp((now - lastFrameTime) * 0.001, 0.001, 0.05);
-        lastFrameTime = now;
-
         enforceLoopWindow();
+
+        // Batasi 30 FPS di perangkat mobile agar grid 200 kolom tetap lancar tanpa lag
+        if (isMobileCompact && lastRenderTime > 0 && (now - lastRenderTime) < MOBILE_FRAME_MS) {
+          return;
+        }
+        lastRenderTime = now;
+
+        const dt = clamp((now - lastFrameTime) * 0.001, 0.001, 0.08);
+        lastFrameTime = now;
 
         // Hitung elapsed ketat dari audio.currentTime - START_SEC (0..27s pada hongkong_cut.mp3)
         let elapsed = 0;
