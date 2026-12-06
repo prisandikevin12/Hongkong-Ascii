@@ -14,7 +14,8 @@
 
     html, body {
       width: 100%;
-      height: 100%;
+      height: 100vh;
+      height: 100dvh;
       overflow: hidden;
       background: #000000;
       user-select: none;
@@ -23,12 +24,18 @@
       touch-action: manipulation;
     }
 
+    html::backdrop, body::backdrop, #viewport::backdrop {
+      background: #000000;
+    }
+
     #viewport {
       position: fixed;
       top: 0;
       left: 0;
       width: 100vw;
+      width: 100dvw;
       height: 100vh;
+      height: 100dvh;
       overflow: hidden;
       background: #000000;
       transform-origin: center center;
@@ -38,7 +45,9 @@
       top: 50%;
       left: 50%;
       width: 100vh;
+      width: 100dvh;
       height: 100vw;
+      height: 100dvw;
       transform: translate(-50%, -50%) rotate(90deg);
       transform-origin: center center;
     }
@@ -48,7 +57,9 @@
         top: 50%;
         left: 50%;
         width: 100vh;
+        width: 100dvh;
         height: 100vw;
+        height: 100dvw;
         transform: translate(-50%, -50%) rotate(90deg);
         transform-origin: center center;
       }
@@ -58,7 +69,9 @@
       top: 0;
       left: 0;
       width: 100vw;
+      width: 100dvw;
       height: 100vh;
+      height: 100dvh;
       transform: none;
     }
 
@@ -382,7 +395,26 @@
       audio.addEventListener("timeupdate", enforceLoopWindow);
       audio.addEventListener("ended", enforceLoopWindow);
 
-      // Handler gestur awal 100% SINKRON (tanpa await sebelum audio.play()) + indikator "Memuat audio..." jika belum siap
+      // Permintaan fullscreen aman (sembunyikan address bar & toolbar browser Android secara otomatis)
+      function requestFullscreenSafe() {
+        try {
+          if (document.fullscreenElement || document.webkitFullscreenElement) return;
+          const el = document.documentElement;
+          const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+          if (typeof req !== "function") return;
+          let res;
+          try {
+            res = req.call(el, { navigationUI: "hide" });
+          } catch (_) {
+            res = req.call(el);
+          }
+          if (res && typeof res.catch === "function") {
+            res.catch(() => {});
+          }
+        } catch (_) {}
+      }
+
+      // Handler gestur awal 100% SINKRON (tanpa await sebelum audio.play()) + fullscreen otomatis + indikator "Memuat audio..."
       function beginExperience(evt) {
         if (started) return;
         if (evt && evt.type === "pointerdown" && evt.button && evt.button !== 0) return;
@@ -403,12 +435,23 @@
           audio.addEventListener("loadedmetadata", jumpToStartSec, { once: true });
         }
 
-        // 3. Panggil audio.play() LANGSUNG & SINKRON dalam gestur pengguna (tanpa await!)
+        // 3. Panggil audio.play() & requestFullscreen() LANGSUNG & SINKRON dalam gestur pengguna (tanpa await!)
         audio.muted = false;
         let playPromise = null;
         try {
           playPromise = audio.play();
         } catch (_) {}
+        requestFullscreenSafe();
+
+        // Jika di Android pointerdown belum diterima untuk fullscreen, coba sekali lagi pada event click dari tap yang sama
+        if (evt && evt.type === "pointerdown" && isMobile) {
+          const retryFsOnClick = () => {
+            if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+              requestFullscreenSafe();
+            }
+          };
+          window.addEventListener("click", retryFsOnClick, { once: true, capture: true });
+        }
 
         // 4. Hubungkan Web Audio AnalyserNode secara opsional & non-blocking
         initOptionalAnalyserNonBlocking();
@@ -2253,16 +2296,27 @@
       }
 
       let resizeTimer = 0;
+      let fsResizeTimer = 0;
       function scheduleResize() {
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(() => resize(false), 110);
       }
 
+      function handleFullscreenResize() {
+        clearTimeout(resizeTimer);
+        clearTimeout(fsResizeTimer);
+        resize(true);
+        // Browser Android menganimasikan hilangnya address bar & toolbar ~120-280ms setelah fullscreenchange
+        fsResizeTimer = setTimeout(() => resize(true), 240);
+      }
+
       window.addEventListener("resize", scheduleResize);
       window.addEventListener("orientationchange", () => {
         clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(() => resize(true), 140);
+        resizeTimer = setTimeout(() => resize(true), 160);
       });
+      document.addEventListener("fullscreenchange", handleFullscreenResize);
+      document.addEventListener("webkitfullscreenchange", handleFullscreenResize);
       resize(true);
 
       function presentGridToCanvas(fadeInAlpha, pulse, elapsed) {
