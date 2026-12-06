@@ -38,34 +38,39 @@
       height: 100dvh;
       overflow: hidden;
       background: #000000;
-      transform-origin: center center;
+      transform-origin: top left;
     }
 
     #viewport.portrait-landscape {
-      top: 50%;
-      left: 50%;
+      position: fixed;
+      top: 0;
+      left: 0;
       width: 100vh;
       width: 100dvh;
       height: 100vw;
       height: 100dvw;
-      transform: translate(-50%, -50%) rotate(90deg);
-      transform-origin: center center;
+      transform-origin: top left;
+      transform: translateX(100vw) rotate(90deg);
+      transform: translateX(100dvw) rotate(90deg);
     }
 
     @media (orientation: portrait) {
       #viewport {
-        top: 50%;
-        left: 50%;
+        position: fixed;
+        top: 0;
+        left: 0;
         width: 100vh;
         width: 100dvh;
         height: 100vw;
         height: 100dvw;
-        transform: translate(-50%, -50%) rotate(90deg);
-        transform-origin: center center;
+        transform-origin: top left;
+        transform: translateX(100vw) rotate(90deg);
+        transform: translateX(100dvw) rotate(90deg);
       }
     }
 
     #viewport.landscape-normal {
+      position: fixed;
       top: 0;
       left: 0;
       width: 100vw;
@@ -77,11 +82,36 @@
 
     #stage {
       display: block;
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      width: 100dvw;
+      height: 100vh;
+      height: 100dvh;
       background: #000000;
+    }
+
+    #viewport.portrait-landscape #stage {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vh;
+      width: 100dvh;
+      height: 100vw;
+      height: 100dvw;
+    }
+
+    @media (orientation: portrait) {
+      #viewport:not(.landscape-normal) #stage {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100vh;
+        width: 100dvh;
+        height: 100vw;
+        height: 100dvw;
+      }
     }
 
     #start-screen {
@@ -770,7 +800,8 @@
 
         // 6) BARISAN GEDUNG PENCAKAR LANGIT EDGE-TO-EDGE + PLANG NEON VERTIKAL MERAH/CYAN/EMAS
         const towerSpecs = [
-          // Sayap kiri jauh
+          // Sayap kiri jauh (mengisi 100% bahkan di layar HP ultrawide 2.2:1)
+          { x: -45.2, z: 11.4, w: 4.8, h: 12.6, d: 3.8, base: HUE_VIOLET, acc: HUE_GOLD,    sign: HUE_CYAN },
           { x: -39.2, z: 10.8, w: 4.4, h: 14.0, d: 3.8, base: HUE_NAVY,   acc: HUE_CYAN,    sign: HUE_CRIMSON },
           { x: -34.2, z: 9.4,  w: 4.0, h: 17.0, d: 3.6, base: HUE_VIOLET, acc: HUE_MAGENTA, sign: HUE_GOLD },
           { x: -29.4, z: 10.2, w: 3.8, h: 14.8, d: 3.4, base: HUE_NAVY,   acc: HUE_GOLD,    sign: HUE_CYAN },
@@ -787,10 +818,11 @@
           { x: 16.8,  z: 8.8,  w: 3.5, h: 11.8, d: 3.2, base: HUE_VIOLET, acc: HUE_CYAN,    sign: HUE_GOLD },
           { x: 20.1,  z: 7.9,  w: 3.3, h: 14.2, d: 3.1, base: HUE_NAVY,   acc: HUE_GOLD,    sign: HUE_CYAN },
 
-          // Sayap kanan jauh
+          // Sayap kanan jauh (mengisi 100% bahkan di layar HP ultrawide 2.2:1)
           { x: 28.6,  z: 9.8,  w: 3.9, h: 16.8, d: 3.5, base: HUE_NAVY,   acc: HUE_CYAN,    sign: HUE_GOLD },
           { x: 33.6,  z: 9.2,  w: 4.1, h: 14.6, d: 3.6, base: HUE_VIOLET, acc: HUE_MAGENTA, sign: HUE_CRIMSON },
           { x: 38.8,  z: 10.6, w: 4.5, h: 13.4, d: 3.8, base: HUE_NAVY,   acc: HUE_GOLD,    sign: HUE_CYAN },
+          { x: 45.0,  z: 11.4, w: 4.8, h: 12.8, d: 3.8, base: HUE_VIOLET, acc: HUE_CRIMSON, sign: HUE_GOLD },
 
           // Baris dalam belakang
           { x: -35.8, z: 15.4, w: 4.6, h: 16.4, d: 4.0, base: HUE_NAVY,   acc: HUE_CYAN,    sign: null },
@@ -1056,16 +1088,19 @@
 
       function updateCamera(elapsed) {
         const cycle = (elapsed / LOOP_DUR) * Math.PI * 2;
-        const orbitAngle = Math.sin(cycle) * 0.28 + Math.sin(cycle * 2) * 0.035;
+        const orbitAngle = Math.sin(cycle) * 0.26 + Math.sin(cycle * 2) * 0.03;
         const pushFactor = 0.5 - 0.5 * Math.cos(cycle);
-        const dist = 31.4 - pushFactor * 3.2;
 
-        const targetX = Math.sin(cycle) * 1.6;
-        const targetY = 5.0 + pushFactor * 0.55;
+        // Jarak & sudut kamera dikalibrasi terhadap tinggi virtual (virtualHeight) agar puncak menara tertinggi
+        // (y~26.4) hingga jalan raya & mobil paling bawah (z~-3.4, trotoar z~-5.0) 100% masuk utuh tanpa terpotong!
+        const dist = (isPortraitForced ? 35.8 : 34.8) - pushFactor * 2.4;
+
+        const targetX = Math.sin(cycle) * 1.5;
+        const targetY = 6.8 + pushFactor * 0.35;
         const targetZ = 10.0;
 
         cam.px = targetX + Math.sin(orbitAngle) * dist + audioEnergy.shakeX;
-        cam.py = 7.1 + pushFactor * 0.45 + Math.sin(cycle * 2) * 0.24 + audioEnergy.shakeY;
+        cam.py = 7.6 + pushFactor * 0.25 + Math.sin(cycle * 2) * 0.20 + audioEnergy.shakeY;
         cam.pz = targetZ - Math.cos(orbitAngle) * dist;
 
         let fx = targetX - cam.px;
@@ -1084,7 +1119,7 @@
         let uy = fz * rx - fx * rz;
         let uz = fx * ry - fy * rx;
 
-        const roll = Math.sin(cycle) * 0.015 + audioEnergy.shakeX * 0.022;
+        const roll = Math.sin(cycle) * 0.014 + audioEnergy.shakeX * 0.020;
         const cr = Math.cos(roll), sr = Math.sin(roll);
         cam.fx = fx; cam.fy = fy; cam.fz = fz;
         cam.rx = rx * cr + ux * sr;
@@ -1094,44 +1129,46 @@
         cam.uy = uy * cr - ry * sr;
         cam.uz = uz * cr - rz * sr;
 
-        const fovRad = 55 * Math.PI / 180;
+        // Skala proyeksi 3D berbasis tinggi virtual (vertical FOV penuh agar atas & bawah tidak pernah terpotong)
+        const fovDeg = isPortraitForced ? 64 : 62;
+        const fovRad = fovDeg * Math.PI / 180;
         const tanHalf = Math.tan(fovRad * 0.5);
         cam.halfCols = cols * 0.5;
         cam.halfRows = rows * 0.5;
         cam.focalY = cam.halfRows / tanHalf;
         cam.focalX = cam.focalY * (cellH / cellW);
 
-        // Hitung baris garis pantai pelabuhan (z = 9.8), batas atas jalan (z = 0.2), & trotoar bawah (z = -4.7)
-        // Gunakan jarak baris proporsional agar tetap seimbang di resolusi mobile 85-95 kolom (~28-36 baris) maupun desktop
-        const minWaterRows = Math.max(4, Math.round(rows * 0.14));
-        const minRoadRows  = Math.max(4, Math.round(rows * 0.14));
-        const lyricReserve = Math.max(2, Math.round(rows * 0.08));
+        // Hitung baris garis pantai pelabuhan (z = 9.8), batas atas jalan (z = 0.2), & trotoar bawah (z = -5.0)
+        // Gunakan hasil proyeksi aktual agar garis pantai, feri, trotoar, dan mobil 100% sejajar tanpa terpotong
+        const minWaterRows = Math.max(4, Math.round(rows * 0.09));
+        const minRoadRows  = Math.max(5, Math.round(rows * 0.11));
+        const lyricReserve = Math.max(3, Math.round(rows * 0.09));
 
         const tmp = [0, 0, 0];
         if (projectPoint(targetX, 0, 9.8, tmp)) {
-          cam.shoreRow = clamp(Math.floor(tmp[1]), Math.floor(rows * 0.50), Math.floor(rows * 0.60));
+          cam.shoreRow = clamp(Math.floor(tmp[1]), Math.floor(rows * 0.56), Math.floor(rows * 0.70));
         } else {
-          cam.shoreRow = Math.floor(rows * 0.56);
+          cam.shoreRow = Math.floor(rows * 0.65);
         }
 
         if (projectPoint(targetX, 0, 0.2, tmp)) {
           cam.roadStartRow = clamp(
             Math.floor(tmp[1]),
-            Math.max(cam.shoreRow + minWaterRows, Math.floor(rows * 0.68)),
-            Math.min(rows - minRoadRows - lyricReserve, Math.floor(rows * 0.76))
+            cam.shoreRow + minWaterRows,
+            Math.min(rows - minRoadRows - lyricReserve, Math.floor(rows * 0.80))
           );
         } else {
-          cam.roadStartRow = Math.floor(rows * 0.72);
+          cam.roadStartRow = cam.shoreRow + minWaterRows;
         }
 
-        if (projectPoint(targetX, 0, -4.7, tmp)) {
+        if (projectPoint(targetX, 0, -5.0, tmp)) {
           cam.lowerCurbRow = clamp(
             Math.floor(tmp[1]),
             Math.min(rows - lyricReserve, cam.roadStartRow + minRoadRows),
             rows - lyricReserve
           );
         } else {
-          cam.lowerCurbRow = Math.max(cam.roadStartRow + minRoadRows, rows - lyricReserve);
+          cam.lowerCurbRow = rows - lyricReserve;
         }
       }
 
@@ -2244,15 +2281,16 @@
         if (isPortraitForced) {
           viewportEl.classList.remove("landscape-normal");
           viewportEl.classList.add("portrait-landscape");
-          viewportEl.style.width = winH + "px";
-          viewportEl.style.height = winW + "px";
-          viewW = winH;
-          viewH = winW;
+          // Biarkan CSS 100dvh / 100dvw & transform-origin: top left memegang ukuran presisi tanpa celah
+          viewportEl.style.width = "";
+          viewportEl.style.height = "";
+          viewW = winH; // virtualWidth = window.innerHeight
+          viewH = winW; // virtualHeight = window.innerWidth
         } else {
           viewportEl.classList.remove("portrait-landscape");
           viewportEl.classList.add("landscape-normal");
-          viewportEl.style.width = winW + "px";
-          viewportEl.style.height = winH + "px";
+          viewportEl.style.width = "";
+          viewportEl.style.height = "";
           viewW = winW;
           viewH = winH;
         }
@@ -2264,18 +2302,23 @@
         canvas.width = Math.round(viewW * dpr);
         canvas.height = Math.round(viewH * dpr);
 
-        // Mobile dibatasi ketat 85-95 kolom tanpa shadowBlur; desktop tetap ~184-216 kolom high-detail
-        if (isMobileCompact) {
-          cols = clamp(Math.round(viewW / 9.2), 85, 95);
+        // Pada mode rotasi/mobile, hitung tinggi grid BERDASARKAN virtualHeight agar muat penuh 46-52 baris vertikal!
+        if (isPortraitForced || isMobileCompact) {
+          rows = clamp(Math.round(viewH / 8.0), 46, 52);
+          cellH = viewH / rows;
+          // Hitung lebar sel proporsional terhadap cellH (rasio monospace tajam ~1.48) lalu sesuaikan cols
+          const idealCols = Math.round(viewW / (cellH * 0.68));
+          cols = clamp(idealCols, 110, 154);
+          cellW = viewW / cols;
         } else {
           cols = viewW >= 1000
             ? clamp(Math.round(viewW / 6.3), 184, 216)
             : clamp(Math.round(viewW / 5.2), 156, 192);
+          cellW = viewW / cols;
+          cellH = clamp(cellW * 1.56, 8.2, 13.5);
+          rows = clamp(Math.round(viewH / cellH), 54, 82);
+          cellH = viewH / rows;
         }
-        cellW = viewW / cols;
-        cellH = clamp(cellW * 1.56, isMobileCompact ? 9.5 : 8.2, isMobileCompact ? 15.8 : 13.5);
-        rows = clamp(Math.round(viewH / cellH), isMobileCompact ? 28 : 52, isMobileCompact ? 38 : 82);
-        cellH = viewH / rows;
 
         totalCells = cols * rows;
         zBuf = new Float32Array(totalCells);
