@@ -240,10 +240,10 @@
       let viewH = 720;
       let dpr = 1;
 
-      let cols = 196;
-      let rows = 70;
-      let cellW = 6.5;
-      let cellH = 10.2;
+      let cols = 180;
+      let rows = 65;
+      let cellW = 1280 / 180;
+      let cellH = 720 / 65;
       let totalCells = 0;
 
       // Typed arrays Z-buffer & glyph buffer (zero allocation per frame)
@@ -2282,20 +2282,12 @@
         canvas.width = Math.round(viewW * dpr);
         canvas.height = Math.round(viewH * dpr);
 
-        // Samakan jumlah kolom grid ASCII menjadi 200 kolom di mobile maupun desktop widescreen
-        if (isPortraitForced || isMobileCompact) {
-          cols = 200;
-          cellW = viewW / cols;
-          // Hitung baris vertikal berbasis virtualHeight dengan rasio monospace tajam (~1.54)
-          rows = clamp(Math.round(viewH / Math.max(6.2, cellW * 1.54)), 48, 66);
-          cellH = viewH / rows;
-        } else {
-          cols = viewW >= 1000 ? 200 : clamp(Math.round(viewW / 5.2), 160, 200);
-          cellW = viewW / cols;
-          cellH = clamp(cellW * 1.56, 8.2, 13.5);
-          rows = clamp(Math.round(viewH / cellH), 54, 82);
-          cellH = viewH / rows;
-        }
+        // Tepat 180 kolom (desktop maupun mobile), lebar sel eksak tanpa pembulatan ke bawah
+        // dan cellH menyesuaikan tinggi virtual hingga 100% penuh tanpa celah tepi layar
+        cols = 180;
+        cellW = viewW / 180;
+        rows = clamp(Math.round(viewH / (cellW * 1.56)), 46, 82);
+        cellH = viewH / rows;
 
         totalCells = cols * rows;
         zBuf = new Float32Array(totalCells);
