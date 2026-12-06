@@ -100,17 +100,17 @@
       <span id="start-prompt">Klik di mana saja untuk mulai</span>
     </div>
   </div>
-  <audio id="music" src="Hongkong.mp3" preload="auto" playsinline webkit-playsinline hidden></audio>
+  <audio id="music" src="hongkong_cut.mp3" preload="auto" loop playsinline webkit-playsinline hidden></audio>
 
   <script>
     (() => {
       "use strict";
 
       // =========================================================================
-      // 1. KONFIGURASI AUDIO & LIRIK (MUDAH DISESUAIKAN)
+      // 1. KONFIGURASI AUDIO & LIRIK (KLIP TERPOTONG 27 DETIK: 0s - 27s)
       // =========================================================================
-      const START_SEC = 154; // 02:34
-      const END_SEC   = 181; // 03:01
+      const START_SEC = 0;  // Mulai langsung dari awal hongkong_cut.mp3 (eksak 02:34)
+      const END_SEC   = 27; // Loop di akhir klip 27 detik (eksak 03:01)
       const LOOP_DUR  = END_SEC - START_SEC; // 27 detik
 
       const LYRICS = [
@@ -122,7 +122,7 @@
         { time: 20.0, text: "You are like the monsoon, all plans to resist are futile" }
       ];
 
-      const AUDIO_SOURCES = ["Hongkong.mp3", "hongkong.mp3"];
+      const AUDIO_SOURCES = ["hongkong_cut.mp3"];
 
       // =========================================================================
       // 2. FONT GLYPH ATLAS PRE-RENDER (ZERO shadowBlur, ULTRA-FAST MOBILE GPU)
@@ -203,6 +203,8 @@
       const canvas = document.getElementById("stage");
       const ctx = canvas.getContext("2d", { alpha: false });
       const startScreen = document.getElementById("start-screen");
+      const startPrompt = document.getElementById("start-prompt");
+      let isMobileCompact = isMobile || Math.min(window.innerWidth || 1280, window.innerHeight || 720) <= 500;
 
       // Offscreen Pre-rendered Font Glyph Atlas (1 tekstur GPU -> drawImage ultra cepat)
       const atlasCanvas = document.createElement("canvas");
@@ -283,9 +285,8 @@
       let analyser = null;
       let freqData = null;
       let webAudioActive = false;
-      let blobFallbackActive = false;
       let started = false;
-      let initialSeekDone = false;
+      let visualRunning = false;
       let startTimestamp = 0;
       let lastFrameTime = 0;
       let prevElapsed = 0;
@@ -305,9 +306,22 @@
 
       function jumpToStartSec() {
         try {
-          audio.currentTime = START_SEC;
-          initialSeekDone = true;
+          if (Math.abs(audio.currentTime - START_SEC) > 0.05) {
+            audio.currentTime = START_SEC;
+          }
         } catch (_) {}
+      }
+
+      function dismissOverlayAndStartVisuals() {
+        if (startScreen && startScreen.parentNode) {
+          startScreen.parentNode.removeChild(startScreen);
+        }
+        if (!visualRunning) {
+          visualRunning = true;
+          startTimestamp = performance.now();
+          lastFrameTime = startTimestamp;
+          requestAnimationFrame(renderFrame);
+        }
       }
 
       function initOptionalAnalyserNonBlocking() {
@@ -350,30 +364,10 @@
         }
       }
 
-      async function ensureBlobSeekFallback() {
-        if (blobFallbackActive) return;
-        blobFallbackActive = true;
-        try {
-          const resp = await fetch(AUDIO_SOURCES[audioSourceIdx]);
-          if (!resp.ok) return;
-          const blob = await resp.blob();
-          const url = URL.createObjectURL(blob);
-          audio.src = url;
-          audio.load();
-          const onReady = () => {
-            jumpToStartSec();
-            const p = audio.play();
-            if (p && typeof p.catch === "function") p.catch(() => {});
-          };
-          if (audio.readyState >= 1) onReady();
-          else audio.addEventListener("loadedmetadata", onReady, { once: true });
-        } catch (_) {}
-      }
-
       function enforceLoopWindow() {
         if (!started || audio.readyState < 1) return;
         const t = audio.currentTime;
-        if (t >= END_SEC || audio.ended) {
+        if (t >= END_SEC - 0.02 || audio.ended) {
           try {
             audio.currentTime = START_SEC;
           } catch (_) {}
@@ -382,71 +376,78 @@
             const p = audio.play();
             if (p && typeof p.catch === "function") p.catch(() => {});
           }
-        } else if (initialSeekDone && t < START_SEC - 0.4 && audio.readyState >= 2 && !audio.seeking) {
-          try {
-            audio.currentTime = START_SEC;
-          } catch (_) {}
         }
       }
 
       audio.addEventListener("timeupdate", enforceLoopWindow);
       audio.addEventListener("ended", enforceLoopWindow);
 
-      // Handler gestur awal 100% SINKRON (tanpa await sebelum audio.play()) agar autoplay HP iOS & Android tidak pernah diblokir
+      // Handler gestur awal 100% SINKRON (tanpa await sebelum audio.play()) + indikator "Memuat audio..." jika belum siap
       function beginExperience(evt) {
         if (started) return;
         if (evt && evt.type === "pointerdown" && evt.button && evt.button !== 0) return;
         started = true;
 
-        // 1. Lompat ke START_SEC segera jika metadata siap, atau pasang listener sekali jalan loadedmetadata/canplay
+        const isReadyNow = audio.readyState >= 3; // HAVE_FUTURE_DATA / HAVE_ENOUGH_DATA
+
+        // 1. Jika audio belum siap penuh saat diklik, tampilkan indikator loading kecil "Memuat audio..."
+        if (!isReadyNow && startPrompt) {
+          startPrompt.textContent = "Memuat audio...";
+          if (startScreen) startScreen.style.cursor = "default";
+        }
+
+        // 2. Pastikan posisi awal di START_SEC (0)
         if (audio.readyState >= 1) {
           jumpToStartSec();
         } else {
-          const seekOnce = () => {
-            audio.removeEventListener("loadedmetadata", seekOnce);
-            audio.removeEventListener("canplay", seekOnce);
-            jumpToStartSec();
+          audio.addEventListener("loadedmetadata", jumpToStartSec, { once: true });
+        }
+
+        // 3. Panggil audio.play() LANGSUNG & SINKRON dalam gestur pengguna (tanpa await!)
+        audio.muted = false;
+        let playPromise = null;
+        try {
+          playPromise = audio.play();
+        } catch (_) {}
+
+        // 4. Hubungkan Web Audio AnalyserNode secara opsional & non-blocking
+        initOptionalAnalyserNonBlocking();
+
+        // 5. Hilangkan layar awal / loading segera begitu audio siap & mulai berputar
+        if (isReadyNow) {
+          dismissOverlayAndStartVisuals();
+        } else {
+          let settled = false;
+          const finishLoading = () => {
+            if (settled) return;
+            settled = true;
+            audio.removeEventListener("playing", finishLoading);
+            audio.removeEventListener("canplay", onCanPlay);
+            clearTimeout(safetyTimer);
+            dismissOverlayAndStartVisuals();
+          };
+          const onCanPlay = () => {
             if (audio.paused) {
               const p2 = audio.play();
               if (p2 && typeof p2.catch === "function") p2.catch(() => {});
             }
+            if (!audio.paused || audio.readyState >= 3) {
+              finishLoading();
+            }
           };
-          audio.addEventListener("loadedmetadata", seekOnce, { once: true });
-          audio.addEventListener("canplay", seekOnce, { once: true });
+
+          audio.addEventListener("playing", finishLoading, { once: true });
+          audio.addEventListener("canplay", onCanPlay, { once: true });
+          if (playPromise && typeof playPromise.then === "function") {
+            playPromise.then(finishLoading).catch(() => {});
+          }
+          // Pengaman agar tidak pernah macet di layar loading pada browser ketat
+          const safetyTimer = setTimeout(finishLoading, 3500);
         }
 
-        // 2. Panggil audio.play() LANGSUNG & SINKRON dalam gestur pengguna (tanpa await sebelumnya!)
-        audio.muted = false;
-        try {
-          const playPromise = audio.play();
-          if (playPromise && typeof playPromise.catch === "function") {
-            playPromise.catch(() => {});
-          }
-        } catch (_) {}
-
-        // 3. Hubungkan Web Audio AnalyserNode secara opsional & non-blocking
-        initOptionalAnalyserNonBlocking();
-
-        // 4. Hilangkan layar awal secara permanen
-        if (startScreen && startScreen.parentNode) {
-          startScreen.parentNode.removeChild(startScreen);
+        if (playPromise && typeof playPromise.catch === "function") {
+          playPromise.catch(() => {});
         }
-
-        startTimestamp = performance.now();
-        lastFrameTime = startTimestamp;
-        requestAnimationFrame(renderFrame);
-
-        // 5. Fallback seek untuk server statis tanpa HTTP Range (mis. python -m http.server)
-        setTimeout(() => {
-          if (audio.readyState >= 2 && audio.currentTime < START_SEC - 1.5) {
-            jumpToStartSec();
-            setTimeout(() => {
-              if (audio.readyState >= 2 && audio.currentTime < START_SEC - 1.5) {
-                ensureBlobSeekFallback();
-              }
-            }, 300);
-          }
-        }, 280);
       }
 
       startScreen.addEventListener("pointerdown", beginExperience);
@@ -1057,24 +1058,37 @@
         cam.focalY = cam.halfRows / tanHalf;
         cam.focalX = cam.focalY * (cellH / cellW);
 
-        // Hitung baris garis pantai pelabuhan (z = 9.8), batas atas jalan (z = 0.2), & trotoar bawah (z = -5.6)
+        // Hitung baris garis pantai pelabuhan (z = 9.8), batas atas jalan (z = 0.2), & trotoar bawah (z = -4.7)
+        // Gunakan jarak baris proporsional agar tetap seimbang di resolusi mobile 85-95 kolom (~28-36 baris) maupun desktop
+        const minWaterRows = Math.max(4, Math.round(rows * 0.14));
+        const minRoadRows  = Math.max(4, Math.round(rows * 0.14));
+        const lyricReserve = Math.max(2, Math.round(rows * 0.08));
+
         const tmp = [0, 0, 0];
         if (projectPoint(targetX, 0, 9.8, tmp)) {
-          cam.shoreRow = clamp(Math.floor(tmp[1]), Math.floor(rows * 0.52), Math.floor(rows * 0.62));
+          cam.shoreRow = clamp(Math.floor(tmp[1]), Math.floor(rows * 0.50), Math.floor(rows * 0.60));
         } else {
-          cam.shoreRow = Math.floor(rows * 0.58);
+          cam.shoreRow = Math.floor(rows * 0.56);
         }
 
         if (projectPoint(targetX, 0, 0.2, tmp)) {
-          cam.roadStartRow = clamp(Math.floor(tmp[1]), Math.max(cam.shoreRow + 7, Math.floor(rows * 0.69)), Math.floor(rows * 0.76));
+          cam.roadStartRow = clamp(
+            Math.floor(tmp[1]),
+            Math.max(cam.shoreRow + minWaterRows, Math.floor(rows * 0.68)),
+            Math.min(rows - minRoadRows - lyricReserve, Math.floor(rows * 0.76))
+          );
         } else {
-          cam.roadStartRow = Math.floor(rows * 0.73);
+          cam.roadStartRow = Math.floor(rows * 0.72);
         }
 
         if (projectPoint(targetX, 0, -4.7, tmp)) {
-          cam.lowerCurbRow = clamp(Math.floor(tmp[1]), Math.min(rows - 4, cam.roadStartRow + 7), rows - 5);
+          cam.lowerCurbRow = clamp(
+            Math.floor(tmp[1]),
+            Math.min(rows - lyricReserve, cam.roadStartRow + minRoadRows),
+            rows - lyricReserve
+          );
         } else {
-          cam.lowerCurbRow = Math.max(cam.roadStartRow + 7, rows - 6);
+          cam.lowerCurbRow = Math.max(cam.roadStartRow + minRoadRows, rows - lyricReserve);
         }
       }
 
@@ -2182,6 +2196,7 @@
         rawWinH = winH;
 
         isPortraitForced = winW < winH;
+        isMobileCompact = isMobile || Math.min(winW, winH) <= 500;
 
         if (isPortraitForced) {
           viewportEl.classList.remove("landscape-normal");
@@ -2199,24 +2214,24 @@
           viewH = winH;
         }
 
-        // Batasi DPR maksimal 1.5 di perangkat mobile agar tetap lancar 30-60 FPS
+        // Batasi DPR maksimal 1.5 di perangkat mobile agar tetap lancar tanpa delay
         const rawDpr = window.devicePixelRatio || 1;
-        dpr = isMobile ? Math.min(rawDpr, 1.5) : Math.min(rawDpr, 2);
+        dpr = isMobileCompact ? Math.min(rawDpr, 1.5) : Math.min(rawDpr, 2);
 
         canvas.width = Math.round(viewW * dpr);
         canvas.height = Math.round(viewH * dpr);
 
-        // Ukuran sel grid adaptif: ~188-216 kolom di desktop, ~128-148 kolom ringan di mobile
-        if (isMobile) {
-          cols = clamp(Math.round(viewW / 6.1), 124, 148);
+        // Mobile dibatasi ketat 85-95 kolom tanpa shadowBlur; desktop tetap ~184-216 kolom high-detail
+        if (isMobileCompact) {
+          cols = clamp(Math.round(viewW / 9.2), 85, 95);
         } else {
           cols = viewW >= 1000
             ? clamp(Math.round(viewW / 6.3), 184, 216)
             : clamp(Math.round(viewW / 5.2), 156, 192);
         }
         cellW = viewW / cols;
-        cellH = clamp(cellW * 1.56, isMobile ? 7.6 : 8.2, 13.5);
-        rows = clamp(Math.round(viewH / cellH), isMobile ? 42 : 52, isMobile ? 54 : 82);
+        cellH = clamp(cellW * 1.56, isMobileCompact ? 9.5 : 8.2, isMobileCompact ? 15.8 : 13.5);
+        rows = clamp(Math.round(viewH / cellH), isMobileCompact ? 28 : 52, isMobileCompact ? 38 : 82);
         cellH = viewH / rows;
 
         totalCells = cols * rows;
@@ -2228,9 +2243,9 @@
         rebuildGlyphAtlas();
 
         // Buffer bloom resolusi sangat ringan
-        const bloomScale = isMobile ? 0.18 : 0.24;
-        bloomCanvas.width = Math.max(120, Math.round(viewW * bloomScale));
-        bloomCanvas.height = Math.max(68, Math.round(viewH * bloomScale));
+        const bloomScale = isMobileCompact ? 0.16 : 0.24;
+        bloomCanvas.width = Math.max(112, Math.round(viewW * bloomScale));
+        bloomCanvas.height = Math.max(64, Math.round(viewH * bloomScale));
 
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.fillStyle = "#000000";
@@ -2321,7 +2336,7 @@
         ctx.drawImage(bloomCanvas, 0, 0, viewW, viewH);
 
         // Anamorphic glare horizontal halus (hanya desktop agar mobile makin ringan)
-        if (!isMobile) {
+        if (!isMobileCompact) {
           ctx.globalAlpha = clamp(0.18 + pulse * 0.24 + audioEnergy.mid * 0.14, 0.14, 0.50);
           ctx.drawImage(bloomCanvas, -viewW * 0.022, 0, viewW * 1.044, viewH);
         }
@@ -2358,9 +2373,9 @@
 
         enforceLoopWindow();
 
-        // Hitung elapsed ketat dari audio.currentTime - START_SEC agar lirik tidak pernah muncul sebelum waktunya
+        // Hitung elapsed ketat dari audio.currentTime - START_SEC (0..27s pada hongkong_cut.mp3)
         let elapsed = 0;
-        if (audio.readyState >= 1 && audio.currentTime >= START_SEC - 0.05) {
+        if (audio.readyState >= 1) {
           elapsed = clamp(audio.currentTime - START_SEC, 0, LOOP_DUR);
         }
 
