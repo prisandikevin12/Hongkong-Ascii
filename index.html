@@ -38,34 +38,32 @@
       height: 100dvh;
       overflow: hidden;
       background: #000000;
-      transform-origin: top left;
+      transform-origin: center center;
     }
 
     #viewport.portrait-landscape {
       position: fixed;
-      top: 0;
-      left: 0;
+      top: 50%;
+      left: 50%;
       width: 100vh;
       width: 100dvh;
       height: 100vw;
       height: 100dvw;
-      transform-origin: top left;
-      transform: translateX(100vw) rotate(90deg);
-      transform: translateX(100dvw) rotate(90deg);
+      transform: translate(-50%, -50%) rotate(90deg);
+      transform-origin: center center;
     }
 
     @media (orientation: portrait) {
       #viewport {
         position: fixed;
-        top: 0;
-        left: 0;
+        top: 50%;
+        left: 50%;
         width: 100vh;
         width: 100dvh;
         height: 100vw;
         height: 100dvw;
-        transform-origin: top left;
-        transform: translateX(100vw) rotate(90deg);
-        transform: translateX(100dvw) rotate(90deg);
+        transform: translate(-50%, -50%) rotate(90deg);
+        transform-origin: center center;
       }
     }
 
@@ -78,40 +76,16 @@
       height: 100vh;
       height: 100dvh;
       transform: none;
+      transform-origin: center center;
     }
 
     #stage {
       display: block;
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100vw;
-      width: 100dvw;
-      height: 100vh;
-      height: 100dvh;
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
       background: #000000;
-    }
-
-    #viewport.portrait-landscape #stage {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100vh;
-      width: 100dvh;
-      height: 100vw;
-      height: 100dvw;
-    }
-
-    @media (orientation: portrait) {
-      #viewport:not(.landscape-normal) #stage {
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 100vh;
-        width: 100dvh;
-        height: 100vw;
-        height: 100dvw;
-      }
     }
 
     #start-screen {
@@ -764,8 +738,8 @@
           );
         }
 
-        // 1) BANK OF CHINA TOWER (kanan-tengah)
-        const bocX = 5.0, bocZ = 8.4 + Z_SHIFT;
+        // 1) BANK OF CHINA TOWER (ikon simetris kanan dari pusat X = 0)
+        const bocX = 5.4, bocZ = 8.4 + Z_SHIFT;
         addBox(bocX - 1.15, 0, bocZ - 1.15, 2.3, 19.6, 2.3, MAT_BOC, HUE_TEAL, HUE_CYAN, 2.1, 101);
         addBox(bocX + 1.15, 0, bocZ - 1.15, 2.3, 15.0, 2.3, MAT_BOC, HUE_NAVY, HUE_ICE,  2.1, 102);
         addBox(bocX - 1.15, 0, bocZ + 1.15, 2.3, 11.8, 2.3, MAT_BOC, HUE_NAVY, HUE_CYAN, 2.1, 103);
@@ -776,8 +750,8 @@
         beacons.push({ x: bocX - 1.55, y: 26.1, z: bocZ - 1.15, hue: HUE_CRIMSON, phase: 0.4 });
         beacons.push({ x: bocX - 0.75, y: 25.5, z: bocZ - 1.15, hue: HUE_CYAN, phase: 1.9 });
 
-        // 2) TWO IFC TOWER (kiri-tengah)
-        const ifcX = -5.8, ifcZ = 7.4 + Z_SHIFT;
+        // 2) TWO IFC TOWER (ikon simetris kiri dari pusat X = 0)
+        const ifcX = -5.4, ifcZ = 7.4 + Z_SHIFT;
         addBox(ifcX, 0,    ifcZ, 4.3, 14.0, 4.0, MAT_BUILDING, HUE_NAVY, HUE_GOLD, 2.2, 201, 0.94);
         addBox(ifcX, 14.0, ifcZ, 3.8, 7.6,  3.5, MAT_BUILDING, HUE_SKYBLUE, HUE_CYAN, 2.2, 202, 0.88);
         addBox(ifcX - 1.0, 21.6, ifcZ - 0.9, 0.72, 2.4, 0.72, MAT_SPIRE, HUE_GOLD, HUE_CYAN, 1, 203);
@@ -785,8 +759,8 @@
         addBox(ifcX,       21.6, ifcZ + 0.9, 1.4,  2.1, 0.72, MAT_SPIRE, HUE_CYAN, HUE_GOLD, 1, 205);
         beacons.push({ x: ifcX, y: 24.2, z: ifcZ, hue: HUE_GOLD, phase: 1.2 });
 
-        // 3) CENTRAL PLAZA / THE CENTER (tengah belakang)
-        const cpX = -0.3, cpZ = 11.4 + Z_SHIFT;
+        // 3) CENTRAL PLAZA / THE CENTER (tepat di pusat X = 0.0 -> virtualWidth * 0.5)
+        const cpX = 0.0, cpZ = 11.4 + Z_SHIFT;
         addBox(cpX, 0,    cpZ, 4.1, 16.2, 3.8, MAT_BUILDING, HUE_VIOLET, HUE_MAGENTA, 2.1, 301, 0.95);
         addBox(cpX, 16.2, cpZ, 3.3, 3.7,  3.1, MAT_BUILDING, HUE_MAGENTA, HUE_CYAN,   2.1, 302, 0.84);
         addPyramid(cpX, 19.9, cpZ, 2.7, 3.2, 2.7, MAT_SPIRE, HUE_MAGENTA, HUE_CYAN, 303);
@@ -1017,7 +991,7 @@
         cars.push({
           lane,
           dir: lane === 0 ? 1 : -1,
-          z: lane === 0 ? -3.0 : -1.0,
+          z: lane === 0 ? -3.6 : -1.2,
           xOffset: slot * 13.5 - 20.0 + (lane * 4.5),
           speed: (lane === 0 ? 6.8 : 6.1) + (slot % 2) * 0.6,
           length: lane === 0 ? 3.6 : 3.2,
@@ -1094,19 +1068,19 @@
 
       function updateCamera(elapsed) {
         const cycle = (elapsed / LOOP_DUR) * Math.PI * 2;
-        const orbitAngle = Math.sin(cycle) * 0.26 + Math.sin(cycle * 2) * 0.03;
+        const orbitAngle = Math.sin(cycle) * 0.22 + Math.sin(cycle * 2) * 0.025;
         const pushFactor = 0.5 - 0.5 * Math.cos(cycle);
 
-        // Jarak & sudut kamera dikalibrasi terhadap tinggi virtual (virtualHeight) agar puncak menara tertinggi
-        // (y~26.4) hingga jalan raya & mobil paling bawah (z~-3.4, trotoar z~-5.0) 100% masuk utuh tanpa terpotong!
-        const dist = (isPortraitForced ? 35.8 : 34.8) - pushFactor * 2.4;
+        // Kunci titik fokus horizontal tepat di tengah gedung utama (X = 0.0 -> virtualWidth * 0.5)
+        // dan seimbangkan tinggi vertikal sehingga ruang hitam atas (puncak menara) & bawah (lirik/jalan) sama rata (~9-10%)!
+        const dist = (isPortraitForced ? 35.4 : 34.4) - pushFactor * 2.0;
 
-        const targetX = Math.sin(cycle) * 1.5;
-        const targetY = 6.8 + pushFactor * 0.35;
+        const targetX = 0.0;
+        const targetY = 5.8 + pushFactor * 0.25;
         const targetZ = 10.0;
 
         cam.px = targetX + Math.sin(orbitAngle) * dist + audioEnergy.shakeX;
-        cam.py = 7.6 + pushFactor * 0.25 + Math.sin(cycle * 2) * 0.20 + audioEnergy.shakeY;
+        cam.py = 7.4 + pushFactor * 0.20 + Math.sin(cycle * 2) * 0.18 + audioEnergy.shakeY;
         cam.pz = targetZ - Math.cos(orbitAngle) * dist;
 
         let fx = targetX - cam.px;
@@ -1125,7 +1099,7 @@
         let uy = fz * rx - fx * rz;
         let uz = fx * ry - fy * rx;
 
-        const roll = Math.sin(cycle) * 0.014 + audioEnergy.shakeX * 0.020;
+        const roll = Math.sin(cycle) * 0.012 + audioEnergy.shakeX * 0.018;
         const cr = Math.cos(roll), sr = Math.sin(roll);
         cam.fx = fx; cam.fy = fy; cam.fz = fz;
         cam.rx = rx * cr + ux * sr;
@@ -1135,8 +1109,8 @@
         cam.uy = uy * cr - ry * sr;
         cam.uz = uz * cr - rz * sr;
 
-        // Skala proyeksi 3D berbasis tinggi virtual (vertical FOV penuh agar atas & bawah tidak pernah terpotong)
-        const fovDeg = isPortraitForced ? 64 : 62;
+        // Proyeksi perspektif tepat di pusat layar (virtualWidth * 0.5, virtualHeight * 0.5)
+        const fovDeg = isPortraitForced ? 66 : 63;
         const fovRad = fovDeg * Math.PI / 180;
         const tanHalf = Math.tan(fovRad * 0.5);
         cam.halfCols = cols * 0.5;
@@ -1144,37 +1118,37 @@
         cam.focalY = cam.halfRows / tanHalf;
         cam.focalX = cam.focalY * (cellH / cellW);
 
-        // Hitung baris garis pantai pelabuhan (z = 9.8), batas atas jalan (z = 0.2), & trotoar bawah (z = -5.0)
-        // Gunakan hasil proyeksi aktual agar garis pantai, feri, trotoar, dan mobil 100% sejajar tanpa terpotong
-        const minWaterRows = Math.max(4, Math.round(rows * 0.09));
+        // Seimbangkan posisi vertikal garis horizon air (~62%), jalan raya (~69%-79%), & area lirik (~88%)
+        // sehingga ruang hitam di atas puncak gedung (~9-10%) dan di bawah lirik (~10%) sama rata
+        const minWaterRows = Math.max(4, Math.round(rows * 0.08));
         const minRoadRows  = Math.max(5, Math.round(rows * 0.11));
-        const lyricReserve = Math.max(3, Math.round(rows * 0.09));
+        const bottomMargin = Math.max(5, Math.round(rows * 0.18));
 
         const tmp = [0, 0, 0];
-        if (projectPoint(targetX, 0, 9.8, tmp)) {
-          cam.shoreRow = clamp(Math.floor(tmp[1]), Math.floor(rows * 0.56), Math.floor(rows * 0.70));
+        if (projectPoint(0, 0, 9.8, tmp)) {
+          cam.shoreRow = clamp(Math.floor(tmp[1]), Math.floor(rows * 0.56), Math.floor(rows * 0.65));
         } else {
-          cam.shoreRow = Math.floor(rows * 0.65);
+          cam.shoreRow = Math.floor(rows * 0.62);
         }
 
-        if (projectPoint(targetX, 0, 0.2, tmp)) {
+        if (projectPoint(0, 0, 0.2, tmp)) {
           cam.roadStartRow = clamp(
             Math.floor(tmp[1]),
             cam.shoreRow + minWaterRows,
-            Math.min(rows - minRoadRows - lyricReserve, Math.floor(rows * 0.80))
+            Math.min(rows - minRoadRows - bottomMargin, Math.floor(rows * 0.72))
           );
         } else {
           cam.roadStartRow = cam.shoreRow + minWaterRows;
         }
 
-        if (projectPoint(targetX, 0, -5.0, tmp)) {
+        if (projectPoint(0, 0, -5.8, tmp)) {
           cam.lowerCurbRow = clamp(
             Math.floor(tmp[1]),
-            Math.min(rows - lyricReserve, cam.roadStartRow + minRoadRows),
-            rows - lyricReserve
+            Math.min(rows - bottomMargin, cam.roadStartRow + minRoadRows),
+            rows - bottomMargin
           );
         } else {
-          cam.lowerCurbRow = rows - lyricReserve;
+          cam.lowerCurbRow = rows - bottomMargin;
         }
       }
 
@@ -2121,7 +2095,7 @@
         const lyricFontSize = clamp(Math.min(Math.round(Math.min(viewW * 0.022, viewH * 0.042)), maxFitFont), 11, 26);
         const charStep = lyricFontSize * 0.64;
         const centerX = viewW * 0.5;
-        const baseY = viewH * 0.942;
+        const baseY = viewH * 0.885;
 
         if (idx !== activeLyricIndex) {
           if (activeLyricIndex >= 0 && dissolvedLineIndex !== activeLyricIndex) {
@@ -2521,12 +2495,12 @@
         // 2. Render 15 Lampion Terbang Merah-Emas melayang naik perlahan di antara gedung
         renderFlyingLanterns(visualTime, pulse, bitFlip);
 
-        // 3. Render 2 Cincin Cahaya Neon 3D Berputar Perlahan
+        // 3. Render 2 Cincin Cahaya Neon 3D Berputar Perlahan (tepat di pusat X = 0.0)
         const cycle = (visualTime / LOOP_DUR) * Math.PI * 2;
         const ringScale = 1 + pulse * 0.06 + audioEnergy.subBass * 0.04;
         renderDynamicRing(
           outerRingTemplate,
-          -0.4, 13.0 + Math.sin(cycle) * 0.75, 7.6,
+          0.0, 12.6 + Math.sin(cycle) * 0.75, 7.6,
           0.52 + Math.sin(cycle) * 0.26,
           cycle * 1.0,
           0.24 + Math.cos(cycle) * 0.16,
@@ -2534,7 +2508,7 @@
         );
         renderDynamicRing(
           innerRingTemplate,
-          -0.4, 13.0 + Math.sin(cycle) * 0.75, 7.6,
+          0.0, 12.6 + Math.sin(cycle) * 0.75, 7.6,
           -0.66 + Math.cos(cycle) * 0.28,
           -cycle * 2.0,
           -0.32 + Math.sin(cycle) * 0.20,
